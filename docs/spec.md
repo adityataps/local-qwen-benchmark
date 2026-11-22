@@ -1,0 +1,9 @@
+# Qwen serving comparison
+
+Approved 2026-11-22 in conversation. Execute on Mac Studio over loopback. Compare installed Ollama AR, oMLX AR, MTPLX AR and MTPLX MTP depth 3. Preserve the currently running MTPLX service and agent state. One loaded engine at a time. Freeze complete Hermes and OpenClaw system/tool envelopes locally; send only synthetic task text, reference and response to Claude for grading. No private prefixes go to the judge.
+
+Pin versions, weights/quantization and templates. An incompatible Ollama checkpoint remains a separately labelled practical configuration comparison. Primary cold-prefix measurements must verify no reuse; warm-prefix measurements are labelled separately. Fresh process load time is separate from loaded-model TTFT. Keep actual token counts, end-of-content and end-of-stream timestamps. Never call multi-token SSE chunks single tokens. Record reasoning, tool calls, early EOS and truncation.
+
+Measure individual plain/Hermes/OpenClaw requests and simultaneous pairs; throughput uses the same 16 synthetic jobs (8 Hermes, 8 OpenClaw) with client concurrency 1/2/4, optional 8 only with headroom, 3 repetitions. Jobs become ready together; record ready, dispatch, first generated/visible content, last content and terminal event separately. Report makespan, successful req/min, aggregate tok/s, per-request decode tok/s, queue-inclusive TTFT/latency, memory/swap, overlap and errors. Pilot before main suite. Do not infer p95 from three repeats.
+
+Use objective reference checks first, then a pinned Claude judge with a rubric, blinded engine identity, and synthetic/redacted data only after timing. Initial grading budget $4, checkpoint cost before exceeding it; user permits reasonable topups but no automatic account funding. Notebook separates setup, capture, timing, judging and analysis, stores raw events/manifests and supports resumption. Restore services in finally and keep a recovery receipt.

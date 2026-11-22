@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.superpowers/
+private/
+runs/
+.env
+.ipynb_checkpoints/
