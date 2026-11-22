@@ -1,0 +1,15 @@
+"""Execute the notebook on the Mac Studio, retaining outputs even on a cell error."""
+from pathlib import Path
+import nbformat
+from nbclient import NotebookClient
+
+root=Path(__file__).resolve().parents[1]
+nb=nbformat.read(root/'Benchmark.ipynb',as_version=4)
+client=NotebookClient(nb,timeout=None,kernel_name='qwen-benchmark',resources={'metadata':{'path':str(root)}})
+try:
+    client.execute()
+finally:
+    import os
+    output=root/('Benchmark-'+os.environ.get('BENCH_STAGE','analysis')+'-executed.ipynb')
+    nbformat.write(nb,output)
+    print(str(output),flush=True)
