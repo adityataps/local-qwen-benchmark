@@ -1,0 +1,10 @@
+{
+  "source_run": "20261122-canonical-calibration",
+  "internal_id": "ollama-ar",
+  "observed_mode": "default speculative decoding active",
+  "log_evidence": [
+    "time=2026-11-22T18:53:17.212-05:00 level=INFO source=speculate_stats.go:62 msg=\"speculative decode stats\" iterations=28 drafted=40 accepted=36 acceptance=0.90 avg_draft=1.43 max_draft=3 avg_accepted=1.29 depth_over_time=\"0.0/0 0.8/1 1.0/1 1.0/1 2.0/2 2.0/2 2.0/2 2.5/3\"",
+    "time=2026-11-22T18:54:18.765-05:00 level=INFO source=speculate_stats.go:62 msg=\"speculative decode stats\" iterations=34 drafted=58 accepted=30 acceptance=0.52 avg_draft=1.71 max_draft=3 avg_accepted=0.88 depth_over_time=\"3.0/3 2.8/3 2.0/3 1.2/2 1.5/2 1.2/2 1.0/1 1.2/2\"",
+    "time=2026-11-22T18:55:15.338-05:00 level=INFO source=speculate_stats.go:62 msg=\"speculative decode stats\" iterations=32 drafted=50 accepted=32 acceptance=0.64 avg_draft=1.56 max_draft=3 avg_accepted=1.00 depth_over_time=\"1.0/1 2.2/3 2.0/2 2.2/3 1.5/2 1.2/2 1.0/1 1.2/2\""
+  ]
+}

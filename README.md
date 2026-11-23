@@ -1,6 +1,8 @@
 # Qwen serving benchmark
 
-The experiment compares Ollama AR, oMLX AR, MTPLX AR and serial MTPLX MTP on the Mac Studio. `Benchmark.ipynb` is the entry point. Timing runs on the Mac Studio over loopback. Analysis can run elsewhere from the saved results.
+The experiment compares installed Ollama default speculation, oMLX AR, MTPLX AR and serial MTPLX MTP on the Mac Studio. `Benchmark.ipynb` is the entry point. Timing runs on the Mac Studio over loopback. Analysis can run elsewhere from the saved results.
+
+The legacy internal ID `ollama-ar` identifies the installed Ollama configuration; it **does not mean speculation is disabled**. Calibration logs contain speculative decoding statistics with drafted/accepted tokens and adaptive depth. Human-facing reports label it accordingly. The controlled AR/MTP ablation is within MTPLX. Ollama also uses different weights, so it remains a practical deployment comparison.
 
 ## Run
 

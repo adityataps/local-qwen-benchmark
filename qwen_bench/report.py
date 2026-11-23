@@ -30,7 +30,7 @@ def primary_trials(trials):
 
 
 def engine_label(name):
-    return name+' (different weights)' if name=='ollama-ar' else name
+    return 'ollama (default speculation; different weights)' if name=='ollama-ar' else name
 
 
 def append_obsidian_report(note_path, report_path, run_id, backup_path=None):
@@ -69,7 +69,7 @@ def write_report(project, main_id, warm_id):
     project=Path(project); main=project/'runs'/main_id; warm=project/'runs'/warm_id
     trials=load_trials(main)
     lines=['# Qwen serving remeasurement','',
-        'Primary tests replay identical pre-rendered Hermes/OpenClaw prompts over loopback. oMLX and MTPLX share tensor payloads. Ollama uses different weights (NVFP4/MXFP8), so its numbers compare practical configurations. Ollama header-only reuse of up to four tokens is labelled separately; longer reuse invalidates a primary trial.','',
+        'Primary tests replay identical pre-rendered Hermes/OpenClaw prompts over loopback. oMLX and MTPLX share tensor payloads. Ollama uses different weights (NVFP4/MXFP8) and its installed default speculative decoder, so its numbers compare practical configurations. The legacy internal ID ollama-ar does not mean speculation is disabled. Ollama header-only reuse of up to four tokens is labelled separately; longer reuse invalidates a primary trial.','',
         '## Fixed 16-request backlog','',
         '| Configuration | Concurrency | Trials | Median makespan (s) | Observed range (s) | Median output tok/s | Cache evidence |',
         '|---|---:|---:|---:|---:|---:|---|']
