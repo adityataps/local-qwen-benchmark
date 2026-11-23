@@ -5,3 +5,10 @@ private/
 runs/
 .env
 .ipynb_checkpoints/
+*-executed.ipynb
+pipeline*.json
+pipeline*.log
+last-run.txt
+judge-smoke-summary.json
+mirror*.log
+mirror-status.json
