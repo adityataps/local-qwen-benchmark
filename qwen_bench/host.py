@@ -33,7 +33,9 @@ def json_http(url, body=None, timeout=5):
 
 
 def restoration_actions(receipt):
-    return {'bootstrap':[s['plist'] for s in receipt['services'] if s['loaded']], 'resume':receipt.get('frozen',[])}
+    return {'bootstrap':[s['plist'] for s in receipt['services'] if s['loaded']],
+            'bootstrap_commands':[['/bin/launchctl','bootstrap',s.get('domain',GUI),s['plist']] for s in receipt['services'] if s['loaded']],
+            'resume':receipt.get('frozen',[])}
 
 
 @contextmanager
@@ -55,7 +57,11 @@ def snapshot():
     services=[]
     for name in ['ai.hermes.gateway','com.homelab.hermes-dashboard','com.homelab.mtplx','com.homelab.ollama']:
         p=HOME/'Library/LaunchAgents'/(name+'.plist')
-        if p.exists(): services.append({'label':name,'plist':str(p),'loaded':command(['/bin/launchctl','print',GUI+'/'+name],check=False).returncode==0})
+        if p.exists():
+            domains=[domain for domain in [GUI,f'user/{os.getuid()}'] if command(['/bin/launchctl','print',domain+'/'+name],check=False).returncode==0]
+            if domains:
+                services.extend({'label':name,'plist':str(p),'loaded':True,'domain':domain,'target':domain+'/'+name} for domain in domains)
+            else: services.append({'label':name,'plist':str(p),'loaded':False,'domain':GUI,'target':GUI+'/'+name})
     paths=[HOME/'.hermes/config.yaml',HOME/'.openclaw/openclaw.json']+[Path(s['plist']) for s in services]
     hashes={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.exists()}
     return {'created_utc':datetime.now(timezone.utc).isoformat(),'executor':{'pid':os.getpid(),'start':pid_start(os.getpid())},'services':services,'config_hashes':hashes,'frozen':[],'restored':False}
@@ -93,17 +99,19 @@ def restore(receipt_path):
         raise RuntimeError('Cannot safely restore production backend until benchmark exits')
     # Bootstrap backends before releasing clients. Never start a service absent at snapshot.
     actions=restoration_actions(r)
-    for plist in actions['bootstrap']:
+    for service in [s for s in r['services'] if s['loaded']]:
+        plist=service['plist']; domain=service.get('domain',GUI)
         label=plistlib.loads(Path(plist).read_bytes())['Label']
-        if command(['/bin/launchctl','print',GUI+'/'+label],check=False).returncode:
-            result=command(['/bin/launchctl','bootstrap',GUI,plist],check=False)
+        target=service.get('target',domain+'/'+label)
+        if command(['/bin/launchctl','print',target],check=False).returncode:
+            result=command(['/bin/launchctl','bootstrap',domain,plist],check=False)
             if result.returncode: errors.append({'service':label,'error':result.stderr})
         if label in ['com.homelab.mtplx','com.homelab.ollama']:
             port=8002 if label.endswith('mtplx') else 11434
             url=f'http://127.0.0.1:{port}/'+('health' if port==8002 else 'api/version')
             deadline=time.monotonic()+180
             while time.monotonic()<deadline:
-                state=command(['/bin/launchctl','print',GUI+'/'+label],check=False).stdout
+                state=command(['/bin/launchctl','print',target],check=False).stdout
                 import re
                 owner=re.search(r'^\s*pid = (\d+)',state,re.M)
                 listeners=command(['/usr/sbin/lsof','-t','-nP','-iTCP:'+str(port),'-sTCP:LISTEN'],check=False).stdout.split()
@@ -169,7 +177,7 @@ def _isolate_services(receipt_path):
                 except ProcessLookupError: pass
         for service in r['services']:
             if service['loaded']:
-                command(['/bin/launchctl','bootout',GUI+'/'+service['label']])
+                command(['/bin/launchctl','bootout',service.get('target',GUI+'/'+service['label'])])
         time.sleep(3)
         yield r
     finally:

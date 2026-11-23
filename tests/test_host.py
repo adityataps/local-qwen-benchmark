@@ -8,6 +8,10 @@ from qwen_bench import host
 
 
 class HostTest(unittest.TestCase):
+    def test_restore_retains_service_launchd_domain(self):
+        receipt={'services':[{'label':'gateway','loaded':True,'plist':'/gateway.plist','domain':'user/501','target':'user/501/gateway'}],'frozen':[]}
+        actions=host.restoration_actions(receipt)
+        self.assertEqual(actions.get('bootstrap_commands'),[['/bin/launchctl','bootstrap','user/501','/gateway.plist']])
     def test_recovery_stops_recorded_benchmark_group_before_restoring(self):
         process=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'],start_new_session=True)
         try:
