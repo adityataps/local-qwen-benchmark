@@ -4,10 +4,24 @@ from pathlib import Path
 import json
 import subprocess
 import sys
+import plistlib
+from unittest.mock import patch
 from qwen_bench import host
 
 
 class HostTest(unittest.TestCase):
+    def test_restore_emits_bootstrap_for_user_domain_not_gui_domain(self):
+        with tempfile.TemporaryDirectory() as d:
+            plist=Path(d)/'gateway.plist'; plist.write_bytes(plistlib.dumps({'Label':'gateway'}))
+            receipt=Path(d)/'receipt.json'
+            receipt.write_text(json.dumps({'services':[{'label':'gateway','loaded':True,'plist':str(plist),'domain':'user/501','target':'user/501/gateway'}],'frozen':[],'config_hashes':{}}))
+            emitted=[]
+            def launchctl_boundary(args, **kwargs):
+                emitted.append(args)
+                return subprocess.CompletedProcess(args,1 if args[1]=='print' else 0,stdout='',stderr='')
+            with patch.object(host,'command',side_effect=launchctl_boundary): host.restore(receipt)
+            self.assertIn(['/bin/launchctl','bootstrap','user/501',str(plist)],emitted)
+            self.assertFalse(any(args[:3]==['/bin/launchctl','bootstrap','gui/501'] for args in emitted))
     def test_restore_retains_service_launchd_domain(self):
         receipt={'services':[{'label':'gateway','loaded':True,'plist':'/gateway.plist','domain':'user/501','target':'user/501/gateway'}],'frozen':[]}
         actions=host.restoration_actions(receipt)
