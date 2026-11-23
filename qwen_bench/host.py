@@ -204,7 +204,7 @@ def memory_sample():
 
 
 @contextmanager
-def engine(label, root, max_concurrency=4, warm_cache=False):
+def engine(label, root, max_concurrency=4, warm_cache=False, omlx_mtp_enabled=False, omlx_model_dir=None):
     root=Path(root); root.mkdir(parents=True,exist_ok=False)
     env={**os.environ,'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','NO_COLOR':'1'}
     env.pop('ANTHROPIC_API_KEY',None)
@@ -226,12 +226,14 @@ def engine(label, root, max_concurrency=4, warm_cache=False):
         health='http://127.0.0.1:8002/health'
     elif label in ['omlx-ar','omlx-ar-native']:
         v=omlx_venv(label)/'bin'
-        settings="from pathlib import Path; from omlx.model_settings import ModelSettings,ModelSettingsManager; m=ModelSettingsManager(Path("+repr(str(root))+")); m.set_settings("+repr(MODEL)+",ModelSettings(max_context_window=65536,max_tokens=2048,mtp_enabled=False,chat_template_kwargs={'enable_thinking':False},is_default=True))"
+        settings="from pathlib import Path; from omlx.model_settings import ModelSettings,ModelSettingsManager; m=ModelSettingsManager(Path("+repr(str(root))+")); m.set_settings("+repr(MODEL)+",ModelSettings(max_context_window=65536,max_tokens=2048,mtp_enabled="+repr(bool(omlx_mtp_enabled))+",chat_template_kwargs={'enable_thinking':False},is_default=True))"
         command([v/'python','-c',settings],env=env)
-        args=[v/'omlx','serve','--model-dir',TRIAL/'omlx/omlx-models','--base-path',root,'--host','127.0.0.1','--port','8001','--max-concurrent-requests',str(max_concurrency),'--no-hf-cache','--headless']
+        model_dir=Path(omlx_model_dir) if omlx_model_dir is not None else TRIAL/'omlx/omlx-models'
+        args=[v/'omlx','serve','--model-dir',model_dir,'--base-path',root,'--host','127.0.0.1','--port','8001','--max-concurrent-requests',str(max_concurrency),'--no-hf-cache','--headless']
         args+=['--paged-ssd-cache-dir',root/'cache','--paged-ssd-cache-max-size','4GB','--hot-cache-max-size','1GB'] if warm_cache else ['--no-cache']
         endpoint.update(base_url='http://127.0.0.1:8001/v1',model=MODEL)
         endpoint['runtime_venv']=str(v.parent)
+        endpoint.update(mtp_requested=bool(omlx_mtp_enabled),model_directory=str(model_dir))
         health='http://127.0.0.1:8001/health'
     elif label=='ollama-ar':
         args=['/opt/homebrew/bin/ollama','serve']
