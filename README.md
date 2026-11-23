@@ -8,6 +8,10 @@ The legacy internal ID `ollama-ar` identifies the installed Ollama configuration
 
 The Mac Studio checkout is `~/Dev/Experiments/qwen-serving-benchmark`. It has an isolated `.venv` and `qwen-benchmark` Jupyter kernel. Existing engine installations and checkpoints are reused without upgrades.
 
+The optional Xcode/native-kernel experiment uses the explicit configuration `omlx-ar-native`. Its cloned environment is `~/.local/share/llm-serving-trial/omlx-native/venv`; the original `omlx-ar` environment remains unchanged. The same pinned source and existing dependency versions are retained. Each new run records the actual environment path, native-kernel load status and compiled-library SHA-256 hashes in its manifest. A successful build establishes availability; selected model paths may still use generic or JIT kernels.
+
+Set `BENCH_ENGINES=omlx-ar,omlx-ar-native` for the paired pilot and full main/warm comparison; `BENCH_ENGINES=omlx-ar-native` also supports a native-only rerun. The paired full comparison repeats the baseline under the current machine conditions, with the existing engine-order and concurrency rotation. Explicit `BENCH_OMLX_VENV` and `BENCH_OMLX_NATIVE_VENV` overrides require complete environments and are recorded in provenance. Use fresh run IDs: this extension changes frozen harness hashes and must not resume the earlier incomplete four-engine run. Finish installations and record idle/thermal conditions before timing.
+
 The frozen Hermes profile is a fresh **CLI** inspection-agent envelope. The OpenClaw profile is a fresh isolated **agent exec** envelope with its configured workspace context. These are prompt replays; gateway history, platform-specific tools and full agent task execution are separate variables. The local analysis environment uses kernel `qwen-benchmark-local-analysis` and can inspect saved Studio results without starting inference.
 
 ```bash

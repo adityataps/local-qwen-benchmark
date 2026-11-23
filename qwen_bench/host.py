@@ -23,6 +23,16 @@ GUI=f'gui/{os.getuid()}'
 ACTIVE_RECEIPT=None
 
 
+def omlx_venv(label='omlx-ar'):
+    native=label=='omlx-ar-native'
+    variable='BENCH_OMLX_NATIVE_VENV' if native else 'BENCH_OMLX_VENV'
+    path=Path(os.environ.get(variable,str(TRIAL/('omlx-native' if native else 'omlx')/'venv'))).expanduser().resolve()
+    for name in ['python','omlx']:
+        if not (path/'bin'/name).is_file():
+            raise FileNotFoundError('Incomplete oMLX environment: '+str(path/'bin'/name))
+    return path
+
+
 def command(args, check=True, **kwargs):
     return subprocess.run([str(x) for x in args],capture_output=True,text=True,check=check,**kwargs)
 
@@ -214,13 +224,14 @@ def engine(label, root, max_concurrency=4, warm_cache=False):
         endpoint.update(base_url='http://127.0.0.1:8002/v1',model='qwen-benchmark')
         if not warm_cache: endpoint['extras']['metadata']={'cache_mode':'bypass'}
         health='http://127.0.0.1:8002/health'
-    elif label=='omlx-ar':
-        v=TRIAL/'omlx/venv/bin'
+    elif label in ['omlx-ar','omlx-ar-native']:
+        v=omlx_venv(label)/'bin'
         settings="from pathlib import Path; from omlx.model_settings import ModelSettings,ModelSettingsManager; m=ModelSettingsManager(Path("+repr(str(root))+")); m.set_settings("+repr(MODEL)+",ModelSettings(max_context_window=65536,max_tokens=2048,mtp_enabled=False,chat_template_kwargs={'enable_thinking':False},is_default=True))"
         command([v/'python','-c',settings],env=env)
         args=[v/'omlx','serve','--model-dir',TRIAL/'omlx/omlx-models','--base-path',root,'--host','127.0.0.1','--port','8001','--max-concurrent-requests',str(max_concurrency),'--no-hf-cache','--headless']
         args+=['--paged-ssd-cache-dir',root/'cache','--paged-ssd-cache-max-size','4GB','--hot-cache-max-size','1GB'] if warm_cache else ['--no-cache']
         endpoint.update(base_url='http://127.0.0.1:8001/v1',model=MODEL)
+        endpoint['runtime_venv']=str(v.parent)
         health='http://127.0.0.1:8001/health'
     elif label=='ollama-ar':
         args=['/opt/homebrew/bin/ollama','serve']

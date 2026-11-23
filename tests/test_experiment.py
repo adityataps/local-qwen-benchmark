@@ -3,10 +3,20 @@ import unittest
 import tempfile
 from pathlib import Path
 import json
+import os
+from unittest.mock import patch
 from qwen_bench import experiment
 
 
 class ExperimentTest(unittest.TestCase):
+    def test_engine_selection_rejects_unknown_empty_and_duplicate_backends(self):
+        self.assertTrue(callable(getattr(experiment,'resolve_engines',None)), 'targeted notebook engine selection missing')
+        for selected in [[],['typo'],['omlx-ar','omlx-ar']]:
+            with self.assertRaises(ValueError): experiment.resolve_engines(selected)
+        with patch.dict(os.environ,{'BENCH_ENGINES':'omlx-ar'}):
+            self.assertEqual(experiment.resolve_engines(),['omlx-ar'])
+            self.assertEqual(experiment.resolve_engines(['mtplx-ar']),['mtplx-ar'])
+        self.assertEqual(experiment.resolve_engines(['omlx-ar','omlx-ar-native']),['omlx-ar','omlx-ar-native'])
     def test_concurrency_quality_subset_reuses_identical_cold_prompt_payloads(self):
         self.assertTrue(callable(getattr(experiment,'quality_conditions',None)), 'matched quality subset missing')
         from qwen_bench.workloads import quality_tasks

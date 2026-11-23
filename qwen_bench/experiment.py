@@ -9,13 +9,24 @@ import threading
 import time
 import hashlib
 import sys
+import os
 
 from .client import run_trial, save_json
-from .host import engine, isolated, json_http, memory_sample, command, TRIAL, MODEL
+from .host import engine, isolated, json_http, memory_sample, command, TRIAL, MODEL, omlx_venv
 from .workloads import build_jobs, digest, performance_tasks, quality_tasks, render_jobs
 
 ENGINES=['omlx-ar','mtplx-mtp','mtplx-ar','ollama-ar']
+KNOWN_ENGINES=ENGINES+['omlx-ar-native']
 TOKENIZER=None
+
+
+def resolve_engines(selected=None):
+    if selected is None:
+        selected=os.environ['BENCH_ENGINES'].split(',') if 'BENCH_ENGINES' in os.environ else ENGINES
+    labels=[label.strip() for label in selected]
+    if not labels or len(labels)!=len(set(labels)) or any(label not in KNOWN_ENGINES for label in labels):
+        raise ValueError('Select distinct known benchmark engines: '+', '.join(KNOWN_ENGINES))
+    return labels
 
 
 def isolate_jobs(jobs, variant):
@@ -80,15 +91,27 @@ def emit(root, name, **fields):
     with (root/'progress.jsonl').open('a') as f: f.write(line+'\n')
 
 
-def provenance(root):
+def provenance(root, labels=None):
     from importlib import metadata
     info={'hardware':command(['/usr/sbin/system_profiler','SPHardwareDataType']).stdout,
           'os':command(['/usr/bin/sw_vers']).stdout,'python':sys.version,'python_executable':sys.executable,
           'engines':{},'weight_comparison':'oMLX and MTPLX share tensor payloads; Ollama uses its existing mixed NVFP4/MXFP8 package and is a practical configuration comparison.'}
-    for name in ['omlx','mtplx']:
-        v=TRIAL/name/'venv/bin/python'
-        code="import importlib.metadata as m,json; print(json.dumps({n:m.version(n) for n in ['mlx','mlx-lm',"+repr(name)+"]}))"
+    runtimes=['omlx','mtplx']+(['omlx-native'] if 'omlx-ar-native' in (labels or []) else [])
+    for name in runtimes:
+        package='omlx' if name.startswith('omlx') else name
+        venv=omlx_venv('omlx-ar-native' if name=='omlx-native' else 'omlx-ar') if package=='omlx' else TRIAL/name/'venv'
+        v=venv/'bin/python'
+        code="import importlib.metadata as m,json; print(json.dumps({n:m.version(n) for n in ['mlx','mlx-lm',"+repr(package)+"]}))"
         info['engines'][name]=json.loads(command([v,'-c',code]).stdout)
+        info['engines'][name]['runtime_venv']=str(venv)
+        if package=='omlx':
+            code="""import omlx,json,hashlib
+from pathlib import Path
+from omlx.custom_kernels import native_kernel_status
+root=Path(omlx.__file__).parent/'custom_kernels'
+print(json.dumps({'status':native_kernel_status(),'binary_sha256':{str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob('*')) if p.is_file() and p.suffix in ['.so','.dylib','.metallib']}}))
+"""
+            info['engines'][name]['native_kernels']=json.loads(command([v,'-c',code]).stdout)
     for name,path in [('original',TRIAL/'omlx/models'/MODEL),('omlx_compat',TRIAL/'omlx/omlx-models'/MODEL)]:
         info[name]={f:digest(json.loads((path/f).read_text())) for f in ['config.json','tokenizer_config.json','model.safetensors.index.json'] if (path/f).exists()}
     info['checkpoint']=json.loads((TRIAL/'omlx/trial-metadata.json').read_text())
@@ -164,6 +187,7 @@ async def measured(root, endpoint, jobs, concurrency, name, force=False):
 async def run_experiment(project, stage='pilot', run_id=None, selected_engines=None):
     global TOKENIZER
     if stage not in ['pilot','calibrate','main','warm']: raise ValueError('Unknown timing stage: '+stage)
+    labels=resolve_engines(selected_engines)
     project=Path(project).resolve()
     from transformers import AutoTokenizer
     TOKENIZER=AutoTokenizer.from_pretrained(TRIAL/'omlx/models'/MODEL,local_files_only=True,trust_remote_code=False)
@@ -181,9 +205,8 @@ async def run_experiment(project, stage='pilot', run_id=None, selected_engines=N
     quality=quality_tasks()
     pin_inputs(root/'tasks.json',{'performance':perf,'quality':quality})
     source={str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py') if p.name in ['client.py','metrics.py','workloads.py','experiment.py','host.py','launch.py']}
-    pin_inputs(root/'frozen-inputs.json',{'stage':stage,'engines':selected_engines or ENGINES,'source':source,'prompts':digest(env),'tasks':digest({'performance':perf,'quality':quality})})
-    provenance(root)
-    labels=selected_engines or ENGINES
+    pin_inputs(root/'frozen-inputs.json',{'stage':stage,'engines':labels,'source':source,'prompts':digest(env),'tasks':digest({'performance':perf,'quality':quality})})
+    provenance(root,labels)
     receipt=root/('restore-'+str(time.time_ns())+'.json')
     emit(root,'experiment_start',stage=stage,engines=labels,receipt=str(receipt))
     with isolated(receipt):

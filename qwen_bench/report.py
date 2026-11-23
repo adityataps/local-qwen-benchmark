@@ -30,7 +30,8 @@ def primary_trials(trials):
 
 
 def engine_label(name):
-    return 'ollama (default speculation; different weights)' if name=='ollama-ar' else name
+    return {'ollama-ar':'ollama (default speculation; different weights)',
+            'omlx-ar-native':'oMLX AR (native kernels built)'}.get(name,name)
 
 
 def append_obsidian_report(note_path, report_path, run_id, backup_path=None):
@@ -136,7 +137,7 @@ def write_report(project, main_id, warm_id):
             lines.append(f'- {engine_label(label)}, concurrency {c}, {profile}: mean correctness {mean(values):.2f}/4 across {len(values)} answers.')
     else: lines.append('Claude grading has not completed.')
     lines+=['','## Output agreement','']
-    for left,right in [('mtplx-ar','mtplx-mtp'),('omlx-ar','mtplx-ar')]:
+    for left,right in [('mtplx-ar','mtplx-mtp'),('omlx-ar','mtplx-ar'),('omlx-ar','omlx-ar-native')]:
         shared=[(value,answers[(right,c,identifier)]) for (label,c,identifier),value in answers.items() if label==left and (right,c,identifier) in answers]
         if shared: lines.append(f'- {left} versus {right}: {sum(a["text"]==b["text"] for a,b in shared)}/{len(shared)} quality responses match exactly. Exact agreement is separate from correctness.')
     for label in sorted({key[0] for key in answers}):

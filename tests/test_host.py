@@ -5,11 +5,28 @@ import json
 import subprocess
 import sys
 import plistlib
+import os
 from unittest.mock import patch
 from qwen_bench import host
 
 
 class HostTest(unittest.TestCase):
+    def test_native_label_selects_its_own_environment(self):
+        with tempfile.TemporaryDirectory() as d:
+            baseline=Path(d)/'baseline'; native=Path(d)/'native'
+            for runtime in [baseline,native]:
+                (runtime/'bin').mkdir(parents=True)
+                for name in ['python','omlx']: (runtime/'bin'/name).touch()
+            with patch.dict(os.environ,{'BENCH_OMLX_VENV':str(baseline),'BENCH_OMLX_NATIVE_VENV':str(native)}):
+                self.assertTrue(host.omlx_venv('omlx-ar-native').samefile(native))
+                self.assertTrue(host.omlx_venv('omlx-ar').samefile(baseline))
+    def test_explicit_omlx_environment_must_be_complete_before_selection(self):
+        self.assertTrue(callable(getattr(host,'omlx_venv',None)), 'isolated oMLX runtime selection missing')
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{'BENCH_OMLX_VENV':d}):
+            with self.assertRaises(FileNotFoundError): host.omlx_venv()
+            (Path(d)/'bin').mkdir()
+            for name in ['python','omlx']: (Path(d)/'bin'/name).touch()
+            self.assertTrue(host.omlx_venv().samefile(d))
     def test_restore_emits_bootstrap_for_user_domain_not_gui_domain(self):
         with tempfile.TemporaryDirectory() as d:
             plist=Path(d)/'gateway.plist'; plist.write_bytes(plistlib.dumps({'Label':'gateway'}))
