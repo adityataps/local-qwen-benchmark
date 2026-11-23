@@ -1,5 +1,6 @@
 """Queue synthetic MTP compatibility checks after the exact ongoing timing job."""
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,7 +13,6 @@ from .client import save_json
 from . import experiment
 from .host import MODEL, engine, exclusive_lock, isolated, pid_start
 from .mtp_repair import mtp_activity, read_header
-from .report import timing_complete
 from .workloads import objective_score, performance_tasks, quality_tasks
 
 
@@ -24,22 +24,50 @@ def prior_ready(project, main_id, warm_id):
     if state.get('status') not in ['complete','failed']: return False
     for run_id in [main_id,warm_id]:
         root=project/'runs'/run_id
-        if not timing_complete(root): raise RuntimeError('Prior timing did not finish: '+run_id)
-        receipts=list(root.glob('restore-*.json'))
-        if not receipts: raise RuntimeError('Prior restoration receipt missing: '+run_id)
-        for path in receipts:
-            receipt=json.loads(path.read_text())
-            if not receipt.get('restored') or receipt.get('restore_errors') or receipt.get('config_hashes_changed'):
-                raise RuntimeError('Prior service restoration not verified: '+str(path))
+        stage='main' if run_id==main_id else 'warm'
+        entries=[e for e in state.get('stages',[]) if e.get('stage')==stage and e.get('run_id')==run_id]
+        if len(entries)!=1 or entries[0].get('status')!='complete' or type(entries[0].get('exit_code')) is not int or entries[0]['exit_code']!=0:
+            raise RuntimeError('Prior timing stage did not complete successfully: '+run_id)
+        entry=entries[0]
+        try:
+            start=datetime.fromisoformat(entry['started_utc']); end=datetime.fromisoformat(entry['finished_utc'])
+            events=[json.loads(line) for line in (root/'progress.jsonl').read_text().splitlines() if line.strip()]
+            events=[e for e in events if start<=datetime.fromisoformat(e['utc'])<=end]
+        except (KeyError,ValueError,TypeError) as exc:
+            raise RuntimeError('Malformed timing attempt metadata: '+run_id) from exc
+        attempts=[i for i,e in enumerate(events) if e.get('event')=='experiment_start' and e.get('stage')==stage]
+        if not attempts: raise RuntimeError('No timing attempt matches the completed stage: '+run_id)
+        attempt=attempts[-1]; tail=events[attempt+1:]
+        completed=[i for i,e in enumerate(tail) if e.get('event')=='timing_complete']
+        restored=[i for i,e in enumerate(tail) if e.get('event')=='services_restored']
+        if not completed or not restored or restored[-1]<=completed[-1]: raise RuntimeError('Timing/restoration markers missing for this attempt: '+run_id)
+        receipt_path=Path(events[attempt]['receipt']).resolve()
+        if receipt_path.parent!=root.resolve() or not receipt_path.name.startswith('restore-'):
+            raise RuntimeError('Unexpected timing receipt path')
+        receipt=json.loads(receipt_path.read_text())
+        if receipt.get('restored') is not True or receipt.get('restore_errors')!=[] or receipt.get('config_hashes_changed')!=[]:
+            raise RuntimeError('Prior service restoration not verified: '+str(receipt_path))
     return True
 
 
-def verify_view(view):
+@contextmanager
+def prior_slot(project, main_id, warm_id):
+    with exclusive_lock(Path(project)/'pipeline.lock'):
+        if not prior_ready(project,main_id,warm_id): raise RuntimeError('Prior pipeline changed before validation')
+        yield
+
+
+def verify_view(view, approval):
     view=Path(view)
     if view.name!=MODEL: raise ValueError('Unexpected repaired model directory name')
     manifest=json.loads((view/'repair-manifest.json').read_text())
+    if manifest!=approval: raise RuntimeError('View manifest changed from the independently pinned approval')
     config_hash=hashlib.sha256((view/'config.json').read_bytes()).hexdigest()
     source=Path(manifest['source'])
+    names=set(manifest['linked_files'])
+    actual_source={p.name for p in source.iterdir() if p.name not in ['config.json','repair-manifest.json'] and not p.name.startswith('.')}
+    if actual_source!=names or {p.name for p in view.iterdir()}!=names|{'config.json','repair-manifest.json'}:
+        raise RuntimeError('Model view/source file inventory changed')
     if config_hash!=manifest['repaired_config_sha256'] or hashlib.sha256((source/'config.json').read_bytes()).hexdigest()!=manifest['source_config_sha256']:
         raise RuntimeError('Repair/source config changed after preparation')
     if read_header(view/'mtp.safetensors')[1]!=manifest['mtp_header_sha256']:
@@ -47,9 +75,25 @@ def verify_view(view):
     for name,info in manifest['linked_files'].items():
         path=view/name
         stat=path.stat()
-        if not path.is_symlink() or not path.samefile(info['source']) or (stat.st_dev,stat.st_ino,stat.st_size)!=(info['device'],info['inode'],info['size_bytes']):
+        if not path.is_symlink() or not path.samefile(source/name) or not path.samefile(info['source']) or (stat.st_dev,stat.st_ino,stat.st_size)!=(info['device'],info['inode'],info['size_bytes']):
             raise RuntimeError('Repaired view no longer links the prepared files: '+name)
     return manifest
+
+
+def validate_condition(row):
+    if row['objective_passed']!=row['objective_total']: raise RuntimeError('Reference answer check failed')
+    if row['mode']=='ar' and row['drafted']>0: raise RuntimeError('Drafting observed in the AR control')
+    if row['mode']=='mtp' and row['concurrency']==1 and row['drafted']==0:
+        raise RuntimeError('MTP loaded but no actual drafting counters were found at concurrency 1')
+
+
+def record_restoration(receipt, summary):
+    if not Path(receipt).exists():
+        summary['restoration_verified']=False
+        return
+    value=json.loads(Path(receipt).read_text())
+    summary['restoration_verified']=value.get('restored') is True and value.get('restore_errors')==[] and value.get('config_hashes_changed')==[]
+    summary['restoration_receipt']=str(receipt)
 
 
 def smoke_tasks():
@@ -63,45 +107,45 @@ async def validate(root, view, summary):
     tasks=smoke_tasks(); save_json(root/'tasks.json',tasks)
     receipt=root/('restore-'+str(time.time_ns())+'.json')
     answers={}
-    with isolated(receipt):
-        for mode in ['ar','mtp']:
-            with engine('omlx-ar-native',root/('engine-'+mode),omlx_mtp_enabled=mode=='mtp',omlx_model_dir=view.parent) as endpoint:
-                warm=[{'id':'warmup','profile':'synthetic','messages':[{'role':'user','content':'Explain latency and throughput in a paragraph.'}],'tools':[],'max_tokens':64}]
-                await experiment.measured(root,endpoint,warm,1,'warmup-'+mode)
-                for concurrency in [1,2,4]:
-                    jobs=[{'id':task['id'],'task_id':task['id'],'profile':'synthetic','messages':[{'role':'system','content':'Answer the synthetic user task directly. Do not call tools.'},{'role':'user','content':task['prompt']}],'tools':[],'max_tokens':128} for task in tasks]
-                    jobs=experiment.isolate_jobs(jobs,9000+concurrency)
-                    name=mode+'-c'+str(concurrency)
-                    trial=await experiment.measured(root,endpoint,jobs,concurrency,name)
-                    activity=mtp_activity((root/name/'server-log-excerpt.txt').read_text())
-                    scores=[objective_score(task,row['text']) for task,row in zip(tasks,trial['requests'])]
-                    checks=[score for score in scores if score['applicable']]
-                    row={'mode':mode,'concurrency':concurrency,'successful':trial['successful_requests'],'requested':len(tasks),'objective_passed':sum(score['passed'] for score in checks),'objective_total':len(checks),'drafted':sum(item['drafted'] for item in activity),'accepted':sum(item['accepted'] for item in activity),'mtp_log_summaries':activity,'makespan_s':trial['makespan_s'],'aggregate_tok_s':trial['aggregate_tok_s']}
-                    row['mtp_activity_observed']=row['drafted']>0
-                    summary['conditions'].append(row)
-                    for result in trial['requests']: answers[(mode,concurrency,result['id'])]=result['text']
-                    save_json(root/'partial-summary.json',summary)
-                    if row['objective_passed']!=row['objective_total']: raise RuntimeError('Reference answer check failed: '+name)
-                    if mode=='mtp' and concurrency==1 and not row['mtp_activity_observed']:
-                        raise RuntimeError('MTP loaded but no actual drafting counters were found at concurrency 1')
-    restored=json.loads(receipt.read_text())
-    if not restored.get('restored') or restored.get('restore_errors') or restored.get('config_hashes_changed'):
-        raise RuntimeError('Validation service restoration not verified')
-    summary['restoration_verified']=True
+    try:
+        with isolated(receipt):
+            for mode in ['ar','mtp']:
+                with engine('omlx-ar-native',root/('engine-'+mode),omlx_mtp_enabled=mode=='mtp',omlx_model_dir=view.parent) as endpoint:
+                    warm=[{'id':'warmup','profile':'synthetic','messages':[{'role':'user','content':'Explain latency and throughput in a paragraph.'}],'tools':[],'max_tokens':64}]
+                    await experiment.measured(root,endpoint,warm,1,'warmup-'+mode)
+                    for concurrency in [1,2,4]:
+                        jobs=[{'id':task['id'],'task_id':task['id'],'profile':'synthetic','messages':[{'role':'system','content':'Answer the synthetic user task directly. Do not call tools.'},{'role':'user','content':task['prompt']}],'tools':[],'max_tokens':128} for task in tasks]
+                        jobs=experiment.isolate_jobs(jobs,9000+concurrency)
+                        name=mode+'-c'+str(concurrency)
+                        trial=await experiment.measured(root,endpoint,jobs,concurrency,name)
+                        activity=mtp_activity((root/name/'server-log-excerpt.txt').read_text())
+                        scores=[objective_score(task,row['text']) for task,row in zip(tasks,trial['requests'])]
+                        checks=[score for score in scores if score['applicable']]
+                        row={'mode':mode,'concurrency':concurrency,'successful':trial['successful_requests'],'requested':len(tasks),'objective_passed':sum(score['passed'] for score in checks),'objective_total':len(checks),'drafted':sum(item['drafted'] for item in activity),'accepted':sum(item['accepted'] for item in activity),'mtp_log_summaries':activity,'makespan_s':trial['makespan_s'],'aggregate_tok_s':trial['aggregate_tok_s']}
+                        row['mtp_counters_observed']=row['drafted']>0
+                        summary['conditions'].append(row)
+                        for result in trial['requests']: answers[(mode,concurrency,result['id'])]=result['text']
+                        save_json(root/'partial-summary.json',summary)
+                        validate_condition(row)
+    finally:
+        record_restoration(receipt,summary)
+    if summary['restoration_verified'] is not True: raise RuntimeError('Validation service restoration not verified')
     summary['exact_agreement']={str(c):{'matching':sum(answers[('ar',c,t['id'])]==answers[('mtp',c,t['id'])] for t in tasks),'total':len(tasks)} for c in [1,2,4]}
 
 
 def write_report(project, state, summary):
     lines=['# oMLX MTP metadata repair validation','',f'**Status: {state["status"]}.**','',
-        'The repaired view adds six quantization overrides and links the unchanged source tensor files. AR and MTP use the same repaired view and native-kernel environment. These are short synthetic compatibility checks, separate from the full serving benchmark.','',
-        '| Mode | Concurrency | Requests | Objective checks | Drafted | Accepted | MTP activity observed |',
+        'These are short synthetic compatibility checks, separate from the full serving benchmark. A prepared or verified view alone does not establish successful model loading or generation.','',
+        '| Mode | Concurrency | Requests | Objective checks | Drafted | Accepted | Draft counters observed in workload |',
         '|---|---:|---:|---:|---:|---:|---|']
     for row in summary['conditions']:
-        lines.append(f'| {row["mode"]} | {row["concurrency"]} | {row["successful"]}/{row["requested"]} | {row["objective_passed"]}/{row["objective_total"]} | {row["drafted"]} | {row["accepted"]} | {row["mtp_activity_observed"]} |')
+        lines.append(f'| {row["mode"]} | {row["concurrency"]} | {row["successful"]}/{row["requested"]} | {row["objective_passed"]}/{row["objective_total"]} | {row["drafted"]} | {row["accepted"]} | {row["mtp_counters_observed"]} |')
+    if not summary['conditions']: lines+=['','No completed measured conditions.']
+    lines+=['',f'Restoration verified: {summary.get("restoration_verified",False)}']
     for c,agreement in summary.get('exact_agreement',{}).items():
         lines.append(f'\nConcurrency {c}: {agreement["matching"]}/{agreement["total"]} AR/MTP outputs match exactly. Agreement is separate from correctness.')
     if state.get('error'): lines+=['','Error: '+state['error']]
-    lines+=['','Kernel/model load success alone does not establish speculative activity. Higher-concurrency fallback, when no draft counters are present, remains explicit. Open-ended performance prompts are not correctness-scored and use a 128-token cap. Raw streams, token/cache audits, settings, MTP logs and restoration receipts are retained. No cloud judge or paid API calls were made.','']
+    lines+=['','Kernel/model load success alone does not establish speculative activity. Counters during a concurrency-2/4 workload do not prove simultaneous MTP decoding; absent counters alone do not establish fallback. Open-ended performance prompts are not correctness-scored and use a 128-token cap. Evidence for any attempted requests and cleanup is retained in the run directory. No cloud judge or paid API calls were made.','']
     (Path(project)/'VALIDATION_REPORT.md').write_text('\n'.join(lines))
 
 
@@ -114,7 +158,8 @@ def run(project, prior_project, main_id, warm_id, view, wait_timeout=86400):
         summary={'conditions':[],'restoration_verified':False}
         path=project/'validation-status.json'
         try:
-            repair=verify_view(view); save_json(root/'repair-manifest.json',repair)
+            approval=json.loads((project/'private/repair-location.json').read_text())['manifest']
+            repair=verify_view(view,approval); save_json(root/'approved-repair-manifest.json',approval)
             sources={str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py')}
             save_json(root/'source-sha256.json',sources)
             prior=json.loads((prior_project/'pipeline-status.json').read_text())
@@ -127,10 +172,14 @@ def run(project, prior_project, main_id, warm_id, view, wait_timeout=86400):
                 if ready and not alive: break
                 if time.monotonic()>deadline: raise TimeoutError('Prior benchmark wait deadline; no new model was loaded')
                 time.sleep(30)
-            verify_view(view)
-            state['status']='validating'; save_json(path,state)
-            asyncio.run(validate(root,view,summary))
-            state['status']='complete'
+            with prior_slot(prior_project,main_id,warm_id):
+                verify_view(view,approval)
+                if any(hashlib.sha256((project/name).read_bytes()).hexdigest()!=digest for name,digest in sources.items()):
+                    raise RuntimeError('Validation source changed while waiting')
+                summary['view_verified']=True
+                state['status']='validating'; save_json(path,state)
+                asyncio.run(validate(root,view,summary))
+                state['status']='complete'
         except BaseException as exc:
             state.update(status='failed',error=type(exc).__name__+': '+str(exc))
             raise

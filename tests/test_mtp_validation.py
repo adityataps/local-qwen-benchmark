@@ -6,18 +6,23 @@ import unittest
 
 class ValidationGateTest(unittest.TestCase):
     def fixture(self, root, status='running'):
-        (root/'pipeline-status.json').write_text(json.dumps({'status':status,'main_run_id':'main','warm_run_id':'warm'}))
+        state={'status':status,'main_run_id':'main','warm_run_id':'warm','stages':[]}
         for name in ['main','warm']:
             run=root/'runs'/name; run.mkdir(parents=True)
-            (run/'progress.jsonl').write_text('{"event":"timing_complete"}\n')
+            start='2026-11-23T01:00:00+00:00'; end='2026-11-23T02:00:00+00:00'
+            state['stages'].append({'stage':name,'run_id':name,'status':'complete','exit_code':0,'started_utc':start,'finished_utc':end})
+            events=[{'event':'experiment_start','stage':name,'receipt':str(run/'restore-1.json'),'utc':start},{'event':'timing_complete','utc':end},{'event':'services_restored','utc':end}]
+            (run/'progress.jsonl').write_text('\n'.join(json.dumps(e) for e in events)+'\n')
             (run/'restore-1.json').write_text(json.dumps({'restored':True,'restore_errors':[],'config_hashes_changed':[]}))
+        (root/'pipeline-status.json').write_text(json.dumps(state))
 
     def test_running_job_waits_and_complete_restored_job_is_ready(self):
         from qwen_bench.mtp_validation import prior_ready
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); self.fixture(root)
             self.assertFalse(prior_ready(root,'main','warm'))
-            (root/'pipeline-status.json').write_text(json.dumps({'status':'complete','main_run_id':'main','warm_run_id':'warm'}))
+            state=json.loads((root/'pipeline-status.json').read_text()); state['status']='complete'
+            (root/'pipeline-status.json').write_text(json.dumps(state))
             self.assertTrue(prior_ready(root,'main','warm'))
 
     def test_changed_run_incomplete_timing_and_unrestored_receipt_never_start(self):
@@ -36,3 +41,71 @@ class ValidationGateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d); self.fixture(root,'failed')
             self.assertTrue(prior_ready(root,'main','warm'))
+
+    def test_historic_markers_and_truthy_or_missing_receipt_fields_do_not_qualify(self):
+        from qwen_bench.mtp_validation import prior_ready
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); self.fixture(root,'failed')
+            state=json.loads((root/'pipeline-status.json').read_text()); state['stages'][0]['status']='failed'
+            (root/'pipeline-status.json').write_text(json.dumps(state))
+            with self.assertRaises(RuntimeError): prior_ready(root,'main','warm')
+            state['stages'][0]['status']='complete'; (root/'pipeline-status.json').write_text(json.dumps(state))
+            receipt=root/'runs/main/restore-1.json'
+            for value in [{'restored':'false','restore_errors':[],'config_hashes_changed':[]},{'restored':True}]:
+                receipt.write_text(json.dumps(value))
+                with self.assertRaises(RuntimeError): prior_ready(root,'main','warm')
+
+    def test_validation_slot_holds_the_original_pipeline_lock(self):
+        from qwen_bench.mtp_validation import prior_slot
+        from qwen_bench.host import exclusive_lock
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); self.fixture(root,'complete')
+            with prior_slot(root,'main','warm'):
+                with self.assertRaises(RuntimeError):
+                    with exclusive_lock(root/'pipeline.lock'): pass
+
+    def test_ar_drafting_is_rejected_and_c2_without_counters_is_inconclusive(self):
+        from qwen_bench.mtp_validation import validate_condition
+        row={'mode':'ar','concurrency':1,'objective_passed':6,'objective_total':6,'drafted':1}
+        with self.assertRaises(RuntimeError): validate_condition(row)
+        validate_condition({**row,'mode':'mtp','concurrency':2,'drafted':0})
+
+    def test_failed_preflight_report_does_not_claim_both_modes_ran(self):
+        from qwen_bench.mtp_validation import write_report
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); write_report(root,{'status':'failed','error':'view changed'},{'conditions':[]})
+            text=(root/'VALIDATION_REPORT.md').read_text()
+            self.assertNotIn('AR and MTP use the same repaired view',text)
+            self.assertIn('No completed measured conditions',text)
+
+    def test_view_is_checked_against_independent_approval_and_complete_inventory(self):
+        from qwen_bench.mtp_validation import verify_view
+        from qwen_bench.mtp_repair import create_view
+        from qwen_bench.host import MODEL
+        from test_mtp_repair import RepairTest
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); source,proposal=RepairTest().fixture(root); view=root/MODEL
+            approval=create_view(source,view,proposal)
+            verify_view(view,approval)
+            (view/'extra.safetensors').write_text('unexpected')
+            with self.assertRaises(RuntimeError): verify_view(view,approval)
+            (view/'extra.safetensors').unlink()
+            changed=json.loads(json.dumps(approval)); changed['linked_files'].pop('tokenizer.json')
+            (view/'repair-manifest.json').write_text(json.dumps(changed))
+            with self.assertRaises(RuntimeError): verify_view(view,approval)
+
+    def test_cleanup_result_is_recorded_independently_of_validation_failure(self):
+        from qwen_bench.mtp_validation import record_restoration,write_report
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); receipt=root/'restore.json'
+            receipt.write_text('{"restored":true,"restore_errors":[],"config_hashes_changed":[]}')
+            summary={'conditions':[],'restoration_verified':False}
+            try:
+                raise ValueError('answer check failed')
+            except ValueError:
+                pass
+            finally:
+                record_restoration(receipt,summary)
+            self.assertIs(summary['restoration_verified'],True)
+            write_report(root,{'status':'failed','error':'answer check failed'},summary)
+            self.assertIn('Restoration verified: True',(root/'VALIDATION_REPORT.md').read_text())

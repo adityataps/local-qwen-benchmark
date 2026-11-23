@@ -15,8 +15,15 @@ class RepairTest(unittest.TestCase):
         for name,weight,scale in [('mtp.layers.0.self_attn.indexer.index_qk_proj',[640,640],[640,40]),('mtp.layers.0.self_attn.k_proj',[512,320],[512,80])]:
             header[name+'.weight']={'dtype':'U32','shape':weight,'data_offsets':[0,4]}
             for suffix in ['scales','biases']: header[name+'.'+suffix]={'dtype':'BF16','shape':scale,'data_offsets':[4,8]}
+        offset=0
+        for value in header.values():
+            size=1
+            for dim in value['shape']: size*=dim
+            size*=4 if value['dtype']=='U32' else 2
+            value['data_offsets']=[offset,offset+size]; offset+=size
         raw=json.dumps(header).encode()
-        (source/'mtp.safetensors').write_bytes(struct.pack('<Q',len(raw))+raw+b'payload!')
+        with (source/'mtp.safetensors').open('wb') as handle:
+            handle.write(struct.pack('<Q',len(raw))+raw); handle.truncate(8+len(raw)+offset)
         (source/'tokenizer.json').write_text('{}')
         (source/'repair-manifest.json').write_text('{"existing_source_metadata":true}')
         override={'bits':8,'group_size':64,'mode':'affine'}
@@ -69,7 +76,24 @@ class RepairTest(unittest.TestCase):
             self.assertFalse((root/'view').exists())
             length=struct.unpack('<Q',original[:8])[0]; header=json.loads(original[8:8+length])
             header['mtp.layers.0.self_attn.indexer.index_qk_proj.weight']['shape']=[640,500]
-            raw=json.dumps(header).encode(); path.write_bytes(struct.pack('<Q',len(raw))+raw+b'payload!')
+            raw=json.dumps(header).encode(); path.write_bytes(struct.pack('<Q',len(raw))+raw+original[8+length:])
             proposal['mtp_header_sha256']=hashlib.sha256(raw).hexdigest()
             with self.assertRaises(ValueError): mtp_repair.create_view(source,root/'view',proposal)
             self.assertFalse((root/'view').exists())
+
+    def test_complete_header_with_missing_payload_is_rejected(self):
+        from qwen_bench import mtp_repair
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); source,proposal=self.fixture(root); path=source/'mtp.safetensors'
+            raw=path.read_bytes(); length=struct.unpack('<Q',raw[:8])[0]
+            path.write_bytes(raw[:8+length])
+            with self.assertRaises(ValueError): mtp_repair.create_view(source,root/'view',proposal)
+
+    def test_publication_does_not_replace_an_existing_empty_directory(self):
+        from qwen_bench import mtp_repair
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); staging=root/'staging'; staging.mkdir(); (staging/'repair-manifest.json').write_text('{}')
+            dest=root/'dest'; dest.mkdir(); inode=dest.stat().st_ino
+            with self.assertRaises(FileExistsError): mtp_repair.publish_view(staging,dest)
+            self.assertEqual(dest.stat().st_ino,inode)
+            self.assertFalse((dest/'repair-manifest.json').exists())

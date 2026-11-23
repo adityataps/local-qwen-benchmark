@@ -14,3 +14,8 @@ mirror*.log
 mirror-status.json
 STATUS.md
 REPORT.md
+validation*.json
+validation*.log
+validation.lock
+VALIDATION_REPORT.md
+MTP_STATUS.md

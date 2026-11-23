@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -18,7 +19,38 @@ def read_header(path):
         if not 0<length<=64*1024*1024: raise ValueError('Unsupported safetensors header size')
         raw=handle.read(length)
         if len(raw)!=length: raise ValueError('Truncated safetensors header')
-    return json.loads(raw),hashlib.sha256(raw).hexdigest()
+    header=json.loads(raw)
+    payload=Path(path).stat().st_size-8-length
+    sizes={'U32':4,'BF16':2,'F16':2,'F32':4,'I64':8,'I32':4,'U64':8,'F64':8,'I16':2,'U16':2,'I8':1,'U8':1,'BOOL':1}
+    spans=[]
+    for name,tensor in header.items():
+        if name=='__metadata__': continue
+        shape=tensor.get('shape'); offsets=tensor.get('data_offsets'); width=sizes.get(tensor.get('dtype'))
+        if not isinstance(shape,list) or not all(type(n) is int and n>=0 for n in shape) or width is None or not isinstance(offsets,list) or len(offsets)!=2 or not all(type(n) is int for n in offsets):
+            raise ValueError('Invalid tensor span metadata: '+name)
+        start,end=offsets
+        if not 0<=start<=end<=payload or end-start!=math.prod(shape)*width:
+            raise ValueError('Tensor span does not match shape/dtype/file length: '+name)
+        if end>start: spans.append((start,end))
+    cursor=0
+    for start,end in sorted(spans):
+        if start!=cursor: raise ValueError('Tensor spans overlap or leave a gap')
+        cursor=end
+    if cursor!=payload: raise ValueError('Unaccounted tensor payload bytes')
+    return header,hashlib.sha256(raw).hexdigest()
+
+
+def publish_view(staging, destination):
+    staging=Path(staging); destination=Path(destination)
+    destination.mkdir()  # Exclusive reservation; never replace an existing directory.
+    inode=destination.stat().st_ino
+    try:
+        for entry in staging.iterdir():
+            if entry.name!='repair-manifest.json': entry.rename(destination/entry.name)
+        (staging/'repair-manifest.json').rename(destination/'repair-manifest.json')
+    except BaseException:
+        if destination.exists() and destination.stat().st_ino==inode: shutil.rmtree(destination)
+        raise
 
 
 def infer_layouts(config, header):
@@ -88,8 +120,7 @@ def create_view(source, destination, proposal):
             'mtp_header_sha256':header_hash,'repaired_config_sha256':hashlib.sha256((staging/'config.json').read_bytes()).hexdigest(),
             'inferred_modules':layouts,'overrides':overrides,'linked_files':files}
         (staging/'repair-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-        if destination.exists() or destination.is_symlink(): raise FileExistsError(destination)
-        staging.rename(destination)
+        publish_view(staging,destination)
         return manifest
     finally:
         if staging.exists(): shutil.rmtree(staging)
