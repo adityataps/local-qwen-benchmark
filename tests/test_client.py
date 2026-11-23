@@ -36,7 +36,52 @@ class StreamHandler(BaseHTTPRequestHandler):
             type(self).active -= 1
 
 
+class RawHandler(BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+    def do_POST(self):
+        request=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.send_response(200); self.end_headers()
+        if self.path=='/api/generate':
+            packets=[{'response':'a','done':False},{'response':'b','done':False},{'response':'','done':True,'done_reason':'stop','prompt_eval_count':10,'eval_count':2,'eval_duration':40000000,'load_duration':1000000}]
+            for packet in packets:
+                self.wfile.write((json.dumps(packet)+'\n').encode()); self.wfile.flush(); time.sleep(.02)
+        else:
+            for text in ['a','b']:
+                self.wfile.write(('data: '+json.dumps({'choices':[{'text':text,'finish_reason':None}]})+'\n\n').encode()); self.wfile.flush(); time.sleep(.02)
+            self.wfile.write(b'data: {"choices":[{"text":"","finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\ndata: [DONE]\n\n'); self.wfile.flush()
+
+
 class ClientTest(unittest.TestCase):
+    def test_raw_sse_and_native_ndjson_streams_have_same_text_and_usage(self):
+        server=ThreadingHTTPServer(('127.0.0.1',0),RawHandler)
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            for label in ['fixture','ollama-ar']:
+                with tempfile.TemporaryDirectory() as d:
+                    result=asyncio.run(client.run_trial({'label':label,'base_url':f'http://127.0.0.1:{server.server_port}/v1','model':'fixture'},[{'id':'x','prompt':'canonical','messages':[]}],1,Path(d)))
+                    row=result['requests'][0]
+                    self.assertEqual(row['text'],'ab')
+                    self.assertTrue(row['answer_complete'])
+                    self.assertEqual(result['output_tokens'],2)
+        finally:
+            server.shutdown(); server.server_close()
+    def test_raw_ollama_payload_disables_template_and_pins_context(self):
+        body=client.request_payload({'model':'qwen','label':'ollama-ar'}, {'prompt':'<|im_start|>system\nfull tools','messages':[], 'max_tokens':64})
+        self.assertTrue(body.get('raw'), 'Ollama would wrap the canonical prompt in its own template')
+        self.assertEqual(body['options']['num_ctx'],65536)
+        self.assertEqual(body['prompt'],'<|im_start|>system\nfull tools')
+    def test_tool_schema_is_rendered_in_normal_agent_mode(self):
+        body=client.request_payload({'model':'qwen'}, {'messages':[{'role':'user','content':'Explain without tools'}], 'tools':[{'type':'function','function':{'name':'calculator','parameters':{'type':'object'}}}]})
+        self.assertEqual(body['tool_choice'],'auto')
+        self.assertEqual(body['tools'][0]['function']['name'],'calculator')
+    def test_generation_and_complete_answer_are_distinct(self):
+        self.assertTrue(callable(getattr(client,'completion_status',None)), 'completion classification missing')
+        for reason in [None,'content_filter','error']:
+            self.assertFalse(client.completion_status(True,None,reason,'text',True,False)['generation_success'])
+        capped=client.completion_status(True,None,'length','text',True,False)
+        self.assertTrue(capped['generation_success'])
+        self.assertFalse(capped['answer_complete'])
+        self.assertFalse(client.completion_status(True,None,'stop','',True,False)['answer_complete'])
     def test_real_stream_preserves_first_content_and_client_queue(self):
         self.assertTrue(callable(getattr(client, 'run_trial', None)), 'stream client implementation missing')
         StreamHandler.active = StreamHandler.peak = 0

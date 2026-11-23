@@ -1,10 +1,24 @@
 import unittest
 import tempfile
 from pathlib import Path
+import json
+import subprocess
+import sys
 from qwen_bench import host
 
 
 class HostTest(unittest.TestCase):
+    def test_recovery_stops_recorded_benchmark_group_before_restoring(self):
+        process=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)'],start_new_session=True)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                receipt=Path(d)/'restore.json'
+                receipt.write_text(json.dumps({'services':[],'frozen':[],'config_hashes':{},'engines':[{'pid':process.pid,'pgid':process.pid,'start':host.pid_start(process.pid)}]}))
+                host.restore(receipt)
+                self.assertIsNotNone(process.poll(),'recovery left detached benchmark engine alive')
+        finally:
+            if process.poll() is None: process.terminate()
+            process.wait(timeout=3)
     def test_second_experiment_cannot_acquire_the_same_host_lock(self):
         self.assertTrue(callable(getattr(host,'exclusive_lock',None)), 'host concurrency lock missing')
         with tempfile.TemporaryDirectory() as d:

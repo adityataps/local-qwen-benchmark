@@ -10,6 +10,15 @@ def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
+def render_jobs(jobs, tokenizer):
+    result=copy.deepcopy(jobs)
+    for job in result:
+        prompt=tokenizer.apply_chat_template(job['messages'],tools=job.get('tools') or None,tokenize=False,add_generation_prompt=True,enable_thinking=False)
+        ids=tokenizer.encode(prompt,add_special_tokens=False)
+        job.update(prompt=prompt,prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),expected_input_tokens=len(ids),token_ids_sha256=digest(ids))
+    return result
+
+
 def build_jobs(envelopes, tasks, limit=16):
     jobs=[]
     for i, task in enumerate(tasks[:limit]):

@@ -12,4 +12,8 @@ finally:
     import os
     output=root/('Benchmark-'+os.environ.get('BENCH_STAGE','analysis')+'-executed.ipynb')
     nbformat.write(nb,output)
+    run_id=os.environ.get('BENCH_RUN_ID')
+    if run_id and (root/'runs'/run_id).exists():
+        import time
+        nbformat.write(nb,root/'runs'/run_id/(f'notebook-{os.environ.get("BENCH_STAGE","analysis")}-{time.time_ns()}.ipynb'))
     print(str(output),flush=True)

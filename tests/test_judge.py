@@ -1,8 +1,21 @@
 import unittest
+import tempfile
+from pathlib import Path
 from qwen_bench import judge
 
 
 class JudgeTest(unittest.TestCase):
+    def test_concurrent_grader_is_rejected_before_reading_key(self):
+        from qwen_bench.host import exclusive_lock
+        with tempfile.TemporaryDirectory() as d:
+            with exclusive_lock(Path(d)/'claude-grading.lock'):
+                with self.assertRaisesRegex(RuntimeError,'Another benchmark'):
+                    judge.grade_run(d)
+    def test_echoed_private_prose_is_quarantined_before_network(self):
+        self.assertTrue(callable(getattr(judge,'screen_answer',None)), 'private prose screening missing')
+        private={'hermes':{'messages':[{'role':'system','content':'Our family recovery phrase is copper river maple mountain.'}],'tools':[]}}
+        self.assertFalse(judge.screen_answer('The recovery phrase is copper river maple mountain.',private,{'prompt':'Explain a queue','reference':'FIFO'}))
+        self.assertTrue(judge.screen_answer('FIFO serves the oldest queued request first.',private,{'prompt':'Explain a queue','reference':'FIFO'}))
     def test_thinking_mode_follows_pinned_model_capability(self):
         self.assertTrue(callable(getattr(judge,'thinking_config',None)), 'model capability handling missing')
         self.assertEqual(judge.thinking_config({'thinking':{'types':{'disabled':{'supported':False},'between_tools':{'supported':True}}}}), {'type':'between_tools'})

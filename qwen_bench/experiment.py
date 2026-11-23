@@ -7,23 +7,70 @@ import json
 from pathlib import Path
 import threading
 import time
+import hashlib
+import sys
 
 from .client import run_trial, save_json
 from .host import engine, isolated, json_http, memory_sample, command, TRIAL, MODEL
-from .workloads import build_jobs, digest, performance_tasks, quality_tasks
+from .workloads import build_jobs, digest, performance_tasks, quality_tasks, render_jobs
 
-ENGINES=['mtplx-mtp','omlx-ar','mtplx-ar','ollama-ar']
+ENGINES=['omlx-ar','mtplx-mtp','mtplx-ar','ollama-ar']
+TOKENIZER=None
 
 
 def isolate_jobs(jobs, variant):
     out=copy.deepcopy(jobs)
     for i,j in enumerate(out):
-        marker=f'<benchmark_isolation>{variant:012b} {i:08b}</benchmark_isolation>\n'
+        marker=f'<benchmark_isolation>{variant:032b} {i:08b}</benchmark_isolation>\n'
         if j['messages'] and j['messages'][0]['role']=='system':
             j['messages'][0]['content']=marker+j['messages'][0]['content']
         else: j['messages'].insert(0,{'role':'system','content':marker})
         j['request_sha256']=digest(j)
     return out
+
+
+def quality_conditions(envelopes, tasks):
+    jobs=[]
+    for task in tasks:
+        for profile in ['hermes','openclaw']:
+            j=build_jobs({n:envelopes[profile] for n in ['hermes','openclaw']},[task],1)[0]
+            j['profile']=profile; j['id']=profile+'-'+task['id']; jobs.append(j)
+    full=isolate_jobs(jobs,700)
+    subset=[copy.deepcopy(j) for j in full if j['task_id'] in ['math-0','json-0','judge-2','judge-6']]
+    return {1:full,4:subset}
+
+
+def pin_inputs(path, value):
+    path=Path(path)
+    if path.exists():
+        if digest(json.loads(path.read_text()))!=digest(value):
+            raise ValueError('Frozen run inputs changed; use a new run ID: '+str(path))
+    else: save_json(path,value)
+
+
+def load_completed(path, input_sha256):
+    path=Path(path)
+    marker=path/'complete.json'
+    trial=path/'trial.json'
+    if not marker.exists() or not trial.exists(): return None
+    commit=json.loads(marker.read_text())
+    if commit.get('input_sha256')!=input_sha256: raise ValueError('Completed condition inputs changed')
+    value=json.loads(trial.read_text())
+    if digest(value)!=commit.get('trial_sha256'): return None
+    return value
+
+
+def cache_evidence(rows, log_text):
+    import re
+    counts=[r['usage'].get('prompt_tokens_details',{}).get('cached_tokens') for r in rows]
+    origin='response_usage'
+    if not all(isinstance(n,int) for n in counts):
+        logged=[int(n) for n in re.findall(r'\bcached=(\d+)',log_text)]
+        if len(logged)==len(rows): counts=logged; origin='Ollama prefix-cache log'
+    if counts and all(isinstance(n,int) for n in counts):
+        observed='cold' if max(counts)==0 else ('header_only' if max(counts)<=4 else 'reused')
+    else: observed='unverified'
+    return {'observed':observed,'counts':counts,'source':origin}
 
 
 def emit(root, name, **fields):
@@ -36,7 +83,7 @@ def emit(root, name, **fields):
 def provenance(root):
     from importlib import metadata
     info={'hardware':command(['/usr/sbin/system_profiler','SPHardwareDataType']).stdout,
-          'os':command(['/usr/bin/sw_vers']).stdout,'python':command(['/usr/bin/which','python3']).stdout,
+          'os':command(['/usr/bin/sw_vers']).stdout,'python':sys.version,'python_executable':sys.executable,
           'engines':{},'weight_comparison':'oMLX and MTPLX share tensor payloads; Ollama uses its existing mixed NVFP4/MXFP8 package and is a practical configuration comparison.'}
     for name in ['omlx','mtplx']:
         v=TRIAL/name/'venv/bin/python'
@@ -45,17 +92,36 @@ def provenance(root):
     for name,path in [('original',TRIAL/'omlx/models'/MODEL),('omlx_compat',TRIAL/'omlx/omlx-models'/MODEL)]:
         info[name]={f:digest(json.loads((path/f).read_text())) for f in ['config.json','tokenizer_config.json','model.safetensors.index.json'] if (path/f).exists()}
     info['checkpoint']=json.loads((TRIAL/'omlx/trial-metadata.json').read_text())
-    save_json(root/'manifest.json',info)
+    version=command(['/opt/homebrew/bin/ollama','--version'],check=False)
+    import re
+    info['engines']['ollama']={'version':re.findall(r'\b0\.\d+\.\d+\b',version.stdout+version.stderr)}
+    from .host import HOME
+    manifest=HOME/'.ollama/models/manifests/registry.ollama.ai/library/qwen3.8-flash-next/125b-mlx'
+    data=json.loads(manifest.read_text())
+    info['engines']['ollama']['model_manifest_sha256']=hashlib.sha256(manifest.read_bytes()).hexdigest()
+    info['engines']['ollama']['config_digest']=data['config']['digest']
+    info['engines']['ollama']['layers']=len(data['layers'])
+    for layer in data['layers']:
+        if 'template' in layer['mediaType']:
+            path=HOME/'.ollama/models/blobs'/layer['digest'].replace(':','-')
+            info['engines']['ollama']['template']=path.read_text()
+    pin_inputs(root/'manifest.json',info)
 
 
-async def measured(root, endpoint, jobs, concurrency, name):
+async def measured(root, endpoint, jobs, concurrency, name, force=False):
+    if endpoint['cache_condition']=='cold-prefix':
+        jobs=render_jobs(jobs,TOKENIZER)
+    if force: name+='-process-'+str(time.time_ns())
     path=root/name
-    if (path/'trial.json').exists():
-        return json.loads((path/'trial.json').read_text())
+    fingerprint=digest({'jobs':jobs,'concurrency':concurrency,'label':endpoint['label'],'cache_requested':endpoint['cache_condition']})
+    completed=load_completed(path,fingerprint)
+    if completed is not None: return completed
     if path.exists():
         # Preserve incomplete evidence; a fresh attempt gets its own directory.
         path.rename(path.with_name(path.name+'-incomplete-'+str(time.time_ns())))
     before=memory_sample()
+    server_log=Path(endpoint['server_log'])
+    log_offset=server_log.stat().st_size
     stop=threading.Event()
     samples=[]
     def sample():
@@ -73,29 +139,49 @@ async def measured(root, endpoint, jobs, concurrency, name):
         for suffix in ['metrics','health']:
             try: save_json(path/(suffix+'.json'),json_http('http://127.0.0.1:8002/'+suffix))
             except Exception as e: emit(root,'telemetry_error',detail=str(e))
-    counts=[r['usage'].get('prompt_tokens_details',{}).get('cached_tokens') for r in result['requests']]
-    result['cached_token_counts']=counts
+    with server_log.open('rb') as log:
+        log.seek(log_offset); new_log=log.read().decode(errors='replace')
+    (path/'server-log-excerpt.txt').write_text(new_log)
+    evidence=cache_evidence(result['requests'],new_log)
+    result['cache_evidence']=evidence
+    result['valid_for_cold_comparison']=evidence['observed']=='cold'
     result['input_payload_sha256']=digest(jobs)
+    result['prompt_token_audit']=[{'request_id':j['id'],'expected':j.get('expected_input_tokens'),'reported':r['usage'].get('prompt_tokens'),'prompt_sha256':j.get('prompt_sha256')} for j,r in zip(jobs,result['requests'])]
+    result['process_to_trial_terminal_s']=max(r['terminal_s'] for r in result['requests'])-endpoint['process_started_s']
     save_json(path/'trial.json',result)
-    emit(root,'trial_done',engine=endpoint['label'],condition=name,makespan_s=round(result['makespan_s'],3),successful=result['successful_requests'],aggregate_tok_s=result['aggregate_tok_s'],cache_counts=counts)
+    emit(root,'trial_done',engine=endpoint['label'],condition=name,makespan_s=round(result['makespan_s'],3),successful=result['successful_requests'],aggregate_tok_s=result['aggregate_tok_s'],cache=evidence)
     if result['successful_requests']!=len(jobs):
         raise RuntimeError('Incomplete requests in '+str(path))
+    if endpoint['cache_condition']=='cold-prefix':
+        if any(a['expected']!=a['reported'] for a in result['prompt_token_audit']):
+            raise RuntimeError('Canonical prompt token counts differ; inspect '+str(path))
+        allowed=evidence['observed']=='cold' or (endpoint['label']=='ollama-ar' and evidence['observed']=='header_only')
+        if not allowed: raise RuntimeError('Cold-prefix cache state not verified: '+str(path))
+    save_json(path/'complete.json',{'input_sha256':fingerprint,'trial_sha256':digest(result)})
     return result
 
 
 async def run_experiment(project, stage='pilot', run_id=None, selected_engines=None):
-    if stage not in ['pilot','main','warm']: raise ValueError('Unknown timing stage: '+stage)
+    global TOKENIZER
+    if stage not in ['pilot','calibrate','main','warm']: raise ValueError('Unknown timing stage: '+stage)
     project=Path(project).resolve()
+    from transformers import AutoTokenizer
+    TOKENIZER=AutoTokenizer.from_pretrained(TRIAL/'omlx/models'/MODEL,local_files_only=True,trust_remote_code=False)
+    # Validate optional template dependencies before changing any running services.
+    render_jobs([{'id':'preflight','messages':[{'role':'user','content':'Test'}],'tools':[]}],TOKENIZER)
     run_id=run_id or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+stage
     (project/'runs').mkdir(exist_ok=True,mode=0o700)
     root=project/'runs'/run_id
     root.mkdir(parents=True,exist_ok=True,mode=0o700)
     env={n:json.loads((project/'private'/(n+'.json')).read_text()) for n in ['hermes','openclaw']}
     env['plain']={'messages':[{'role':'system','content':'You are a helpful assistant. Answer the user directly.'}],'tools':[]}
-    save_json(root/'prompt-manifest.json',{n:{'sha256':digest(v),'tools':len(v['tools'])} for n,v in env.items()})
+    pin_inputs(root/'prompt-manifest.json',{n:{'sha256':digest(v),'tools':len(v['tools'])} for n,v in env.items()})
+    pin_inputs(root/'envelopes.private.json',env)
     perf=performance_tasks()
     quality=quality_tasks()
-    save_json(root/'tasks.json',{'performance':perf,'quality':quality})
+    pin_inputs(root/'tasks.json',{'performance':perf,'quality':quality})
+    source={str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py') if p.name in ['client.py','metrics.py','workloads.py','experiment.py','host.py','launch.py']}
+    pin_inputs(root/'frozen-inputs.json',{'stage':stage,'engines':selected_engines or ENGINES,'source':source,'prompts':digest(env),'tasks':digest({'performance':perf,'quality':quality})})
     provenance(root)
     labels=selected_engines or ENGINES
     receipt=root/('restore-'+str(time.time_ns())+'.json')
@@ -109,40 +195,47 @@ async def run_experiment(project, stage='pilot', run_id=None, selected_engines=N
                 with engine(label,process_root,warm_cache=stage=='warm') as endpoint:
                     # Common small warmup, outside measured conditions; prompt state is isolated.
                     warm={'id':'warmup','profile':'plain','messages':[{'role':'system','content':'Warmup only.'},{'role':'user','content':'Explain the difference between latency and throughput.'}],'max_tokens':64}
-                    await measured(root,endpoint,[warm],1,f'warmup-r{repeat}-{label}')
-                    if stage=='pilot':
+                    await measured(root,endpoint,[warm],1,f'warmup-r{repeat}-{label}',force=True)
+                    if label=='ollama-ar': save_json(process_root/'loaded-models.json',json_http('http://127.0.0.1:11434/api/ps'))
+                    if stage in ['pilot','calibrate']:
                         jobs=build_jobs(env,perf[:4],4)
                         for j in jobs: j['max_tokens']=64
-                        for c in [1,2,4]:
+                        if stage=='calibrate': jobs=jobs[:2]
+                        for c in ([1,2,4] if stage=='pilot' else [1]):
                             await measured(root,endpoint,isolate_jobs(jobs,10+c),c,f'pilot-r{repeat}-{label}-c{c}')
                     elif stage=='warm':
                         priming=build_jobs(env,perf[:2],2)
                         for job in priming: job['max_tokens']=64
-                        await measured(root,endpoint,priming,1,f'prefix-prime-{label}')
+                        await measured(root,endpoint,priming,1,f'prefix-prime-{label}',force=True)
                         for c in [1,2,4]:
                             await measured(root,endpoint,build_jobs(env,perf),c,f'warm-throughput-{label}-c{c}')
                     else:
-                        cs=[1,2,4]; cs=cs[repeat%3:]+cs[:repeat%3]
+                        cs=[4,1,2]; cs=cs[repeat%3:]+cs[:repeat%3]
                         for c in cs:
                             jobs=isolate_jobs(build_jobs(env,perf),100+repeat*10+c)
                             await measured(root,endpoint,jobs,c,f'throughput-r{repeat}-{label}-c{c}')
-                        # Five plain baseline measurements per engine, distributed across blocks.
+                        # Five matched single/pair baselines, distributed across three engine blocks.
                         for k in range(2 if repeat<2 else 1):
-                            job={'id':'plain','task_id':'perf-00','profile':'plain','messages':copy.deepcopy(env['plain']['messages'])+[{'role':'user','content':perf[0]['prompt']}],'max_tokens':512}
-                            await measured(root,endpoint,isolate_jobs([job],500+repeat*10+k),1,f'plain-r{repeat}-{label}-{k}')
+                            singles={profile:{'id':profile,'task_id':'perf-00','profile':profile,'messages':copy.deepcopy(env[profile]['messages'])+[{'role':'user','content':perf[0]['prompt']}],'tools':env[profile]['tools'],'max_tokens':512} for profile in ['plain','hermes','openclaw']}
+                            for profile,job in singles.items():
+                                key=f'single-{profile}-r{repeat}-{k}'
+                                variant=int(digest(key)[:8],16)
+                                await measured(root,endpoint,isolate_jobs([job],variant),1,key+'-'+label)
+                            for left,right in [('plain','plain'),('hermes','hermes'),('openclaw','openclaw'),('hermes','openclaw')]:
+                                pair=[copy.deepcopy(singles[left]),copy.deepcopy(singles[right])]
+                                for i,j in enumerate(pair): j['id']+='-'+str(i)
+                                key=f'pair-{left}-{right}-r{repeat}-{k}'
+                                await measured(root,endpoint,isolate_jobs(pair,int(digest(key)[:8],16)),2,key+'-'+label)
         if stage=='main':
             # Generate quality responses only after all speed measurements finish.
             for label in labels:
-                with engine(label,root/f'engine-quality-{label}-{time.time_ns()}') as endpoint:
-                    warm={'id':'warmup','profile':'plain','messages':[{'role':'user','content':'Explain latency in one paragraph.'}],'max_tokens':64}
-                    await measured(root,endpoint,[warm],1,f'warmup-quality-{label}')
-                    jobs=[]
-                    for task in quality:
-                        for profile in ['hermes','openclaw']:
-                            j=build_jobs({n:env[profile] for n in ['hermes','openclaw']},[task],1)[0]
-                            j['profile']=profile; j['id']=profile+'-'+task['id']; jobs.append(j)
-                    await measured(root,endpoint,isolate_jobs(jobs,700),1,f'quality-{label}-c1')
-                    await measured(root,endpoint,isolate_jobs(jobs[-8:],701),4,f'quality-{label}-c4')
+                conditions=quality_conditions(env,quality)
+                for c,jobs in conditions.items():
+                    # Fresh engine preserves identical C1/C4 prompt bytes without KV reuse.
+                    with engine(label,root/f'engine-quality-c{c}-{label}-{time.time_ns()}') as endpoint:
+                        warm={'id':'warmup','profile':'plain','messages':[{'role':'user','content':'Explain latency in one paragraph.'}],'max_tokens':64}
+                        await measured(root,endpoint,[warm],1,f'warmup-quality-c{c}-{label}',force=True)
+                        await measured(root,endpoint,jobs,c,f'quality-{label}-c{c}')
         emit(root,'timing_complete')
     emit(root,'services_restored')
     return str(root)

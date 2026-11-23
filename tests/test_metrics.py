@@ -3,6 +3,9 @@ from qwen_bench import metrics
 
 
 class MetricsTest(unittest.TestCase):
+    def test_failed_partial_stream_has_no_decode_rate(self):
+        result=self.measure(events=[{'t':1.,'kind':'content'},{'t':2.,'kind':'content'}],ready_s=0.,dispatch_s=0.,terminal_s=3.,usage={'completion_tokens':8},success=False)
+        self.assertIsNone(result['decode_tok_s'])
     def measure(self, **kwargs):
         self.assertTrue(callable(getattr(metrics, "measure", None)), "stream metric implementation missing")
         return metrics.measure(**kwargs)

@@ -1,9 +1,36 @@
 import copy
 import unittest
+import tempfile
+from pathlib import Path
+import json
 from qwen_bench import experiment
 
 
 class ExperimentTest(unittest.TestCase):
+    def test_concurrency_quality_subset_reuses_identical_cold_prompt_payloads(self):
+        self.assertTrue(callable(getattr(experiment,'quality_conditions',None)), 'matched quality subset missing')
+        from qwen_bench.workloads import quality_tasks
+        env={n:{'messages':[{'role':'system','content':n}],'tools':[]} for n in ['hermes','openclaw']}
+        conditions=experiment.quality_conditions(env,quality_tasks())
+        self.assertEqual(len(conditions[1]),48)
+        self.assertEqual(len(conditions[4]),8)
+        full={j['id']:j for j in conditions[1]}
+        self.assertTrue(all(j==full[j['id']] for j in conditions[4]))
+    def test_cache_state_requires_observation(self):
+        rows=[{'usage':{'prompt_tokens_details':{'cached_tokens':0}}}]
+        self.assertEqual(experiment.cache_evidence(rows,'')['observed'],'cold')
+        self.assertEqual(experiment.cache_evidence([{'usage':{}}],'')['observed'],'unverified')
+        self.assertEqual(experiment.cache_evidence([{'usage':{}}],'msg="cache hit" total=200 cached=128 left=72')['observed'],'reused')
+        self.assertEqual(experiment.cache_evidence([{'usage':{}}],'msg="cache hit" total=200 cached=2 left=198')['observed'],'header_only')
+    def test_resume_rejects_failed_uncommitted_and_changed_inputs(self):
+        self.assertTrue(callable(getattr(experiment,'load_completed',None)), 'validated checkpoint missing')
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d); (p/'trial.json').write_text(json.dumps({'successful_requests':0}))
+            self.assertIsNone(experiment.load_completed(p,'abc'))
+            (p/'complete.json').write_text(json.dumps({'input_sha256':'abc','trial_sha256':'wrong'}))
+            self.assertIsNone(experiment.load_completed(p,'abc'))
+            experiment.pin_inputs(p/'inputs.json',{'prompt':'a'})
+            with self.assertRaises(ValueError): experiment.pin_inputs(p/'inputs.json',{'prompt':'b'})
     def test_cold_marker_precedes_private_prefix_and_is_reproducible(self):
         self.assertTrue(callable(getattr(experiment,'isolate_jobs',None)), 'cache isolation missing')
         jobs=[{'id':'x','messages':[{'role':'system','content':'frozen system'},{'role':'user','content':'task'}]}]
