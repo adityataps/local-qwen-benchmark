@@ -12,3 +12,5 @@ last-run.txt
 judge-smoke-summary.json
 mirror*.log
 mirror-status.json
+STATUS.md
+REPORT.md

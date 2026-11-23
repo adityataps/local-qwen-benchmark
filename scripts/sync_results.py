@@ -49,5 +49,17 @@ while time.monotonic()<deadline:
             from qwen_bench.report import write_report
             write_report(root,state['main_run_id'],state['warm_run_id'])
             with (root/'REPORT.md').open('a') as f: f.write('\n**Run incomplete:** '+state.get('error','pipeline failed')+'\n')
+        else:
+            from qwen_bench.report import append_obsidian_report
+            note=Path.home()/'Local/Obsidian Vault/Personal/Blog/Two Agents, One Qwen - Batching vs MTP on a Mac Studio.md'
+            if note.exists() and (root/'REPORT.md').exists():
+                for attempt in range(3):
+                    try:
+                        append_obsidian_report(note,root/'REPORT.md',state['main_run_id'],root/'private'/('obsidian-before-'+state['main_run_id']+'.md'))
+                        break
+                    except RuntimeError:
+                        if attempt==2:
+                            with (root/'STATUS.md').open('a') as f: f.write('\nObsidian export deferred because the note was being edited; final results are in REPORT.md.\n')
+                        else: time.sleep(1)
         break
     time.sleep(60)

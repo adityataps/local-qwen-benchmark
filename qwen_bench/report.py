@@ -4,6 +4,16 @@ from pathlib import Path
 from .workloads import digest
 
 
+def timing_complete(root):
+    path=Path(root)/'progress.jsonl'
+    if not path.exists(): return False
+    for line in path.read_text().splitlines():
+        try:
+            if json.loads(line).get('event')=='timing_complete': return True
+        except ValueError: continue
+    return False
+
+
 def load_trials(root):
     trials=[]
     for path in sorted(Path(root).glob('*/trial.json')):
@@ -23,6 +33,35 @@ def engine_label(name):
     return name+' (different weights)' if name=='ollama-ar' else name
 
 
+def append_obsidian_report(note_path, report_path, run_id, backup_path=None):
+    from datetime import datetime
+    import re
+    note=Path(note_path)
+    marker='<!-- benchmark-run: '+run_id+' -->'
+    original=note.read_text()
+    if marker in original: return False
+    if backup_path is not None:
+        backup=Path(backup_path); backup.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        if not backup.exists():
+            with backup.open('x') as f: f.write(original)
+    text=original
+    today=datetime.now().astimezone().date().isoformat()
+    if text.startswith('---\n'):
+        end=text.find('\n---',4)
+        if end>=0:
+            text=re.sub(r'(?m)^modified:.*$',"modified: '"+today+"'",text[:end],count=1)+text[end:]
+    body=Path(report_path).read_text().partition('\n')[2].lstrip()
+    body=re.sub(r'(?m)^## ', '### ',body)
+    text+='\n\n## Controlled remeasurement results — '+today+'\n\n'+marker+'\n\n'+body+'\n'
+    if note.read_text()!=original: raise RuntimeError('Obsidian note changed during export')
+    temporary=note.with_suffix(note.suffix+'.benchmark.tmp')
+    temporary.write_text(text)
+    if note.read_text()!=original:
+        temporary.unlink(); raise RuntimeError('Obsidian note changed during export')
+    temporary.replace(note)
+    return True
+
+
 def write_report(project, main_id, warm_id):
     from collections import defaultdict
     from statistics import median, mean
@@ -34,6 +73,11 @@ def write_report(project, main_id, warm_id):
         '## Fixed 16-request backlog','',
         '| Configuration | Concurrency | Trials | Median makespan (s) | Observed range (s) | Median output tok/s | Cache evidence |',
         '|---|---:|---:|---:|---:|---:|---|']
+    grade_summary_path=main/'claude-grades/summary.json'
+    grade_summary=json.loads(grade_summary_path.read_text()) if grade_summary_path.exists() else {}
+    grading_complete=not grade_summary.get('errors',1) and grade_summary.get('unique_answers',0)>0 and grade_summary.get('complete')==grade_summary.get('unique_answers')
+    if not timing_complete(main) or not timing_complete(warm) or not grading_complete:
+        lines[2:2]=['**PARTIAL RESULTS — the full timing/evaluation pipeline has not completed.**','']
     groups=defaultdict(list)
     for t in trials:
         if t['condition'].startswith('throughput-') and t['validated']:
@@ -44,7 +88,20 @@ def write_report(project, main_id, warm_id):
         rate=f'{median(rates):.2f}' if rates else 'unavailable'
         lines.append(f'| {engine_label(label)} | {c} | {len(values)} | {median(times):.2f} | {min(times):.2f}–{max(times):.2f} | {rate} | {caches} |')
     if not groups: lines.append('| No validated primary trials yet | | | | | | |')
-    lines+=['','Makespan includes queueing and the terminal stream event. Output tok/s counts actual generated tokens; the performance tasks intentionally use a 512-token cap. Three repetitions support observed spread, not reliable p95 estimates.','', '## Warm-prefix chat replay','']
+    lines+=['','Makespan includes queueing and the terminal stream event. Output tok/s counts actual generated tokens; the performance tasks intentionally use a 512-token cap. Three repetitions support observed spread, not reliable p95 estimates.','', '## Matched single-request latency and speed','',
+            '| Configuration | Prompt profile | Requests | Median input tokens | Median TTFT (s) | Median stream decode tok/s (approx.) |',
+            '|---|---|---:|---:|---:|---:|']
+    singles=defaultdict(list)
+    for t in trials:
+        if t['condition'].startswith('single-') and t['validated']:
+            for r in t['requests']:
+                if r['metrics']['success']: singles[(t['endpoint']['label'],r['profile'])].append(r['metrics'])
+    def formatted(values,key):
+        numbers=[v[key] for v in values if v.get(key) is not None]
+        return f'{median(numbers):.2f}' if numbers else 'unavailable'
+    for (label,profile),values in sorted(singles.items()):
+        lines.append(f'| {engine_label(label)} | {profile} | {len(values)} | {formatted(values,"input_tokens")} | {formatted(values,"ttft_visible_s")} | {formatted(values,"decode_tok_s")} |')
+    lines+=['','These baselines use identical synthetic task text under each envelope. Stream decode rate uses usage token counts and first/last generated chunks; provider counters and chunk gaps remain in the raw data. Queue-inclusive backlog latency is in the notebook tables.','', '## Warm-prefix chat replay','']
     warm_trials=load_trials(warm)
     for t in warm_trials:
         if t['condition'].startswith('warm-throughput-') and t['validated']:

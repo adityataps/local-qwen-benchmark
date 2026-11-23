@@ -6,6 +6,8 @@ The experiment compares Ollama AR, oMLX AR, MTPLX AR and serial MTPLX MTP on the
 
 The Mac Studio checkout is `~/Dev/Experiments/qwen-serving-benchmark`. It has an isolated `.venv` and `qwen-benchmark` Jupyter kernel. Existing engine installations and checkpoints are reused without upgrades.
 
+The frozen Hermes profile is a fresh **CLI** inspection-agent envelope. The OpenClaw profile is a fresh isolated **agent exec** envelope with its configured workspace context. These are prompt replays; gateway history, platform-specific tools and full agent task execution are separate variables. The local analysis environment uses kernel `qwen-benchmark-local-analysis` and can inspect saved Studio results without starting inference.
+
 ```bash
 cd ~/Dev/Experiments/qwen-serving-benchmark
 BENCH_STAGE=pilot BENCH_RUN_ID=my-pilot .venv/bin/python scripts/run_notebook.py
@@ -26,6 +28,10 @@ Quality: all 24 reference-backed tasks under **both** envelopes at concurrency 1
 The `warm` stage is a separate, single-repetition secondary chat comparison. It enables prefix reuse, primes both agent prefixes and runs the workload at concurrency 1/2/4. Ollama uses native `/api/chat` so context and thinking controls remain explicit. Chat rendering may differ and is labelled as a deployment comparison. Counters must show actual reuse before calling it warm. Quality responses are generated after all primary speed trials; the concurrency-4 subset uses the exact same prompts as concurrency 1 in fresh engines. Claude grading runs after all timing.
 
 `python -m qwen_bench.pipeline --main-id <id> --warm-id <id>` executes main, warm, capped Claude grading, analysis and a standalone `REPORT.md`, writing `pipeline-status.json` and stage logs. It stops on a failed stage. Existing condition checkpoints require a validated completion marker and unchanged frozen inputs. Per-process warmup/priming is always repeated. The initial judge gold-fixture smoke test is separate from model accuracy results.
+
+`STATUS.md` is refreshed by a temporary MacBook mirror process every minute. The mirror copies completed artifacts and exits after the pipeline completes or fails. The active run IDs are in `pipeline-status.json`; diagnostic/aborted runs stay separate. Hermes services are discovered in both GUI and user launchd domains and restored to their original domain.
+
+On successful completion, the local mirror appends the numeric report to the existing Obsidian research draft, preserves its draft status and existing text, saves a private backup, and avoids duplicate sections for the same run. The Studio job continues independently if the MacBook sleeps; local mirroring catches up when it resumes.
 
 ## Recovery
 

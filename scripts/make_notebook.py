@@ -49,7 +49,9 @@ print("Run:", RUN_PATH)
 md('''## Throughput and latency
 Makespan ends when all requests reach the terminal stream event. Content makespan ends at the last generated content. Both are retained because stream closure can be delayed. Successful request throughput includes early EOS; output length and truncation are shown separately. Missing token counts yield missing rates rather than estimated counts.
 ''')
-code('''from qwen_bench.report import load_trials, primary_trials, engine_label
+code('''from qwen_bench.report import load_trials, primary_trials, engine_label, timing_complete
+if not timing_complete(RUN_PATH):
+    print("PARTIAL RESULTS: timing is still running or stopped early; only validated conditions count toward comparisons.")
 trials = load_trials(RUN_PATH)
 rows = [{k:v for k,v in t.items() if k != "requests"} for t in trials]
 summary = pd.json_normalize(rows)
