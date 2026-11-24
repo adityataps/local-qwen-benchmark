@@ -23,7 +23,7 @@ from pathlib import Path
 import pandas as pd
 import matplotlib.pyplot as plt
 PROJECT = Path.cwd()
-STAGE = os.environ.get("BENCH_STAGE", "analysis")  # analysis, calibrate, pilot, main, warm, judge
+STAGE = os.environ.get("BENCH_STAGE", "analysis")  # analysis, calibrate, pilot, cache-pilot, mtp-norm-diagnostic, main, warm, judge
 RUN_ID = os.environ.get("BENCH_RUN_ID")
 print({"host": socket.gethostname(), "stage": STAGE, "project": str(PROJECT)})
 ''')
@@ -42,7 +42,12 @@ The runner saves the loaded launchd services, freezes agent GUI/gateway processe
 Raw request/response files may contain private context. Keep the run directory local. A per-trial condition checkpoint supports resumption without overwriting incomplete evidence.
 ''')
 code('''from qwen_bench.experiment import run_experiment
-if STAGE in ("calibrate", "pilot", "main", "warm"):
+if STAGE == "mtp-norm-diagnostic":
+    assert socket.gethostname().startswith("macstudio"), "Timing must run on the Mac Studio"
+    from qwen_bench.mtp_validation import run_norm_diagnostic
+    RUN_PATH = Path(await run_norm_diagnostic(PROJECT, Path(os.environ["BENCH_MTP_NORM_OVERLAY_MANIFEST"]), RUN_ID))
+    (PROJECT / "last-run.txt").write_text(str(RUN_PATH))
+elif STAGE in ("calibrate", "pilot", "cache-pilot", "main", "warm"):
     assert socket.gethostname().startswith("macstudio"), "Timing must run on the Mac Studio"
     RUN_PATH = Path(await run_experiment(PROJECT, STAGE, RUN_ID))
     (PROJECT / "last-run.txt").write_text(str(RUN_PATH))
@@ -95,7 +100,8 @@ md('''## Answer evaluation: local checks, then Claude
 Quality tasks have references. Exact integers and JSON objects are checked locally. Open-ended answers are judged using synthetic task text, reference, and answer only, with engine identity hidden. The rubric scores correctness independently of style. Claude calls run after timing and service restoration. The key is read only from the Mac Studio's `~/.env`.
 ''')
 code('''from qwen_bench.workloads import objective_score
-task_map = {t["id"]:t for t in json.loads((RUN_PATH / "tasks.json").read_text())["quality"]}
+task_data = json.loads((RUN_PATH / "tasks.json").read_text())
+task_map = {t["id"]:t for t in (task_data["quality"] if isinstance(task_data, dict) else task_data)}
 quality_rows = []
 for t in trials:
     if t["condition"].startswith("quality-") and t["validated"]:

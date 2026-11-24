@@ -16,7 +16,7 @@ from .host import engine, isolated, json_http, memory_sample, command, TRIAL, MO
 from .workloads import build_jobs, digest, performance_tasks, quality_tasks, render_jobs
 
 ENGINES=['omlx-ar','mtplx-mtp','mtplx-ar','ollama-ar']
-KNOWN_ENGINES=ENGINES+['omlx-ar-native']
+KNOWN_ENGINES=ENGINES+['omlx-ar-native','omlx-mtp-native']
 TOKENIZER=None
 
 
@@ -32,10 +32,10 @@ def resolve_engines(selected=None):
 def isolate_jobs(jobs, variant):
     out=copy.deepcopy(jobs)
     for i,j in enumerate(out):
-        marker=f'<benchmark_isolation>{variant:032b} {i:08b}</benchmark_isolation>\n'
-        if j['messages'] and j['messages'][0]['role']=='system':
-            j['messages'][0]['content']=marker+j['messages'][0]['content']
-        else: j['messages'].insert(0,{'role':'system','content':marker})
+        # Insert after rendering: this model's template puts tools before system content.
+        j['cache_isolation_nonce']=digest({'variant':variant,'position':i})
+        if not j['messages'] or j['messages'][0]['role']!='system':
+            j['messages'].insert(0,{'role':'system','content':''})
         j['request_sha256']=digest(j)
     return out
 
@@ -96,7 +96,7 @@ def provenance(root, labels=None):
     info={'hardware':command(['/usr/sbin/system_profiler','SPHardwareDataType']).stdout,
           'os':command(['/usr/bin/sw_vers']).stdout,'python':sys.version,'python_executable':sys.executable,
           'engines':{},'weight_comparison':'oMLX and MTPLX share tensor payloads; Ollama uses its existing mixed NVFP4/MXFP8 package and is a practical configuration comparison.'}
-    runtimes=['omlx','mtplx']+(['omlx-native'] if 'omlx-ar-native' in (labels or []) else [])
+    runtimes=['omlx','mtplx']+(['omlx-native'] if any(n in (labels or []) for n in ['omlx-ar-native','omlx-mtp-native']) else [])
     for name in runtimes:
         package='omlx' if name.startswith('omlx') else name
         venv=omlx_venv('omlx-ar-native' if name=='omlx-native' else 'omlx-ar') if package=='omlx' else TRIAL/name/'venv'
@@ -115,6 +115,10 @@ print(json.dumps({'status':native_kernel_status(),'binary_sha256':{str(p.relativ
     for name,path in [('original',TRIAL/'omlx/models'/MODEL),('omlx_compat',TRIAL/'omlx/omlx-models'/MODEL)]:
         info[name]={f:digest(json.loads((path/f).read_text())) for f in ['config.json','tokenizer_config.json','model.safetensors.index.json'] if (path/f).exists()}
     info['checkpoint']=json.loads((TRIAL/'omlx/trial-metadata.json').read_text())
+    overlay=os.environ.get('BENCH_MTP_NORM_OVERLAY_MANIFEST')
+    if overlay:
+        from .mtp_norm_overlay import verify_overlay
+        info['mtp_norm_overlay']=verify_overlay(Path(overlay))
     version=command(['/opt/homebrew/bin/ollama','--version'],check=False)
     import re
     info['engines']['ollama']={'version':re.findall(r'\b0\.\d+\.\d+\b',version.stdout+version.stderr)}
@@ -186,7 +190,7 @@ async def measured(root, endpoint, jobs, concurrency, name, force=False):
 
 async def run_experiment(project, stage='pilot', run_id=None, selected_engines=None):
     global TOKENIZER
-    if stage not in ['pilot','calibrate','main','warm']: raise ValueError('Unknown timing stage: '+stage)
+    if stage not in ['pilot','cache-pilot','calibrate','main','warm']: raise ValueError('Unknown timing stage: '+stage)
     labels=resolve_engines(selected_engines)
     project=Path(project).resolve()
     from transformers import AutoTokenizer
@@ -205,7 +209,8 @@ async def run_experiment(project, stage='pilot', run_id=None, selected_engines=N
     quality=quality_tasks()
     pin_inputs(root/'tasks.json',{'performance':perf,'quality':quality})
     source={str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py') if p.name in ['client.py','metrics.py','workloads.py','experiment.py','host.py','launch.py']}
-    pin_inputs(root/'frozen-inputs.json',{'stage':stage,'engines':labels,'source':source,'prompts':digest(env),'tasks':digest({'performance':perf,'quality':quality})})
+    pin_inputs(root/'frozen-inputs.json',{'stage':stage,'engines':labels,'source':source,'prompts':digest(env),'tasks':digest({'performance':perf,'quality':quality}),
+              'isolation_scheme':'native-warm-chat' if stage=='warm' else 'post-template-two-word-v1'})
     provenance(root,labels)
     receipt=root/('restore-'+str(time.time_ns())+'.json')
     emit(root,'experiment_start',stage=stage,engines=labels,receipt=str(receipt))
@@ -220,7 +225,10 @@ async def run_experiment(project, stage='pilot', run_id=None, selected_engines=N
                     warm={'id':'warmup','profile':'plain','messages':[{'role':'system','content':'Warmup only.'},{'role':'user','content':'Explain the difference between latency and throughput.'}],'max_tokens':64}
                     await measured(root,endpoint,[warm],1,f'warmup-r{repeat}-{label}',force=True)
                     if label=='ollama-ar': save_json(process_root/'loaded-models.json',json_http('http://127.0.0.1:11434/api/ps'))
-                    if stage in ['pilot','calibrate']:
+                    if stage=='cache-pilot':
+                        jobs=isolate_jobs(build_jobs(env,perf),950)
+                        await measured(root,endpoint,jobs,4,f'cache-pilot-{label}-c4')
+                    elif stage in ['pilot','calibrate']:
                         jobs=build_jobs(env,perf[:4],4)
                         for j in jobs: j['max_tokens']=64
                         if stage=='calibrate': jobs=jobs[:2]

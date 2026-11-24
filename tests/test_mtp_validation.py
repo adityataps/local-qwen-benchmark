@@ -5,6 +5,28 @@ import unittest
 
 
 class ValidationGateTest(unittest.TestCase):
+    def test_acceleration_gate_requires_accepted_and_emitted_drafts(self):
+        from qwen_bench.mtp_validation import validate_condition
+        row={'mode':'mtp','concurrency':1,'objective_passed':6,'objective_total':6,
+             'drafted':10,'accepted':0,'draft_emits':0,'require_positive_acceptance':True}
+        with self.assertRaises(RuntimeError): validate_condition(row)
+        with self.assertRaises(RuntimeError): validate_condition({**row,'accepted':3})
+        validate_condition({**row,'accepted':3,'draft_emits':3})
+
+    def test_segment_evidence_retains_handoffs_and_multirow_cost_observations(self):
+        from qwen_bench.mtp_validation import mtp_log_evidence
+        log='''MTP[7] finish=late-join-handoff tokens=10 cycles=4 accept=3/7 emits[init=2,draft=3,bonus=2,verify=3]
+Lightning MTP batch activated for 2 sequences
+Lightning MTP batch cost: rows=2 depth=1 accepts=[1, 0] ms=20.000 next_depth=1
+MTP[7] finish=batch-parked tokens=8 cycles=3 accept=2/5 emits[init=2,draft=2,bonus=1,verify=3]
+Lightning MTP batch parked: rows=2 standard_ms=21.000 cooldown=256'''
+        evidence=mtp_log_evidence(log)
+        self.assertEqual(len(evidence['segments']),2)
+        self.assertEqual([r['accepted'] for r in evidence['segments']],[3,2])
+        self.assertEqual(evidence['multirow_verify_observations'][0]['accepted_by_row'],[1,0])
+        self.assertTrue(evidence['multirow_acceptance_observed'])
+        self.assertFalse(mtp_log_evidence('Lightning MTP batch activated for 2 sequences')['multirow_acceptance_observed'])
+
     def fixture(self, root, status='running'):
         state={'status':status,'main_run_id':'main','warm_run_id':'warm','stages':[]}
         for name in ['main','warm']:

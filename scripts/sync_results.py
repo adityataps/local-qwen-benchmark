@@ -10,7 +10,7 @@ root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root))
 (root/'runs').mkdir(exist_ok=True,mode=0o700)
 transport='ssh -o ControlMaster=no -o ControlPath=none'
-source='macstudio:Dev/Experiments/qwen-serving-benchmark/'
+source='macstudio:Dev/Repos/local-qwen-benchmark/'
 deadline=time.monotonic()+24*3600
 while time.monotonic()<deadline:
     first=subprocess.run(['rsync','-a','-e',transport,'--exclude=*.tmp',source+'runs/',str(root/'runs')+'/'],capture_output=True,text=True)

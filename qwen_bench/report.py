@@ -31,7 +31,8 @@ def primary_trials(trials):
 
 def engine_label(name):
     return {'ollama-ar':'ollama (default speculation; different weights)',
-            'omlx-ar-native':'oMLX AR (native kernels built)'}.get(name,name)
+            'omlx-ar-native':'oMLX AR (native kernels built)',
+            'omlx-mtp-native':'oMLX MTP (native kernels; explicit norm repair)'}.get(name,name)
 
 
 def append_obsidian_report(note_path, report_path, run_id, backup_path=None):

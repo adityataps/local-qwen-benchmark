@@ -1,9 +1,35 @@
 import copy
 import unittest
 from qwen_bench import workloads
+from qwen_bench.experiment import isolate_jobs
+
+
+class ToolsFirstTokenizer:
+    """The observed Qwen template boundary: tools precede system content."""
+    def get_vocab(self):
+        return {word:i for i,word in enumerate(['Acacia','ĠAcacia','Alchemy','ĠAlchemy','Latitude','ĠLatitude'])}
+
+    def apply_chat_template(self, messages, **kwargs):
+        return '<|im_start|>system\n# Tools\nFROZEN TOOL SCHEMA\n'+messages[0]['content']+'<|im_end|>\n<|im_start|>assistant\n'
+
+    def encode(self, text, **kwargs):
+        return list(text.encode())
 
 
 class WorkloadsTest(unittest.TestCase):
+    def test_cold_identifier_precedes_template_injected_tools(self):
+        jobs=[{'id':'a','messages':[{'role':'system','content':'FROZEN SYSTEM'}],'tools':[{'type':'function'}]}]
+        before=copy.deepcopy(jobs)
+        isolated=isolate_jobs(jobs,10)
+        rendered=workloads.render_jobs(isolated,ToolsFirstTokenizer())[0]
+        self.assertLess(rendered['prompt'].index('<benchmark_isolation>'),rendered['prompt'].index('# Tools'))
+        self.assertEqual(rendered['prompt'].count('FROZEN TOOL SCHEMA'),1)
+        self.assertEqual(rendered['prompt'].count('FROZEN SYSTEM'),1)
+        self.assertEqual(rendered['expected_input_tokens'],len(rendered['prompt'].encode()))
+        self.assertEqual(jobs,before)
+        self.assertEqual(isolated[0]['messages'],jobs[0]['messages'])
+        self.assertEqual(rendered,workloads.render_jobs(isolated,ToolsFirstTokenizer())[0])
+
     def test_balanced_jobs_preserve_envelope_and_hide_it_from_judge(self):
         self.assertTrue(callable(getattr(workloads, 'build_jobs', None)), 'workload implementation missing')
         env = {name:{'messages':[{'role':'system','content':'PRIVATE PERSON MEMORY'}], 'tools':[{'type':'function','function':{'name':'private_tool','parameters':{'type':'object'}}}]} for name in ['hermes','openclaw']}

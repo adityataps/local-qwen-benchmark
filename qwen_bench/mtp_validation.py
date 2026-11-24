@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import time
 
@@ -85,6 +86,33 @@ def validate_condition(row):
     if row['mode']=='ar' and row['drafted']>0: raise RuntimeError('Drafting observed in the AR control')
     if row['mode']=='mtp' and row['concurrency']==1 and row['drafted']==0:
         raise RuntimeError('MTP loaded but no actual drafting counters were found at concurrency 1')
+    if row.get('require_positive_acceptance') and row['mode']=='mtp' and row['concurrency']==1:
+        if row.get('accepted',0)<=0 or row.get('draft_emits',0)<=0:
+            raise RuntimeError('MTP acceleration gate failed: require accepted and emitted draft tokens')
+
+
+def mtp_log_evidence(log_text):
+    """Retain every stats segment; explicit multirow cycles prove batching activity."""
+    segments=[]; cycles=[]; activations=[]; parked=[]
+    pattern=r'MTP\[([^\]]+)\]\s+finish=(\S+)\s+tokens=(\d+)\s+cycles=(\d+).*?accept=(\d+)/(\d+)'
+    for number,line in enumerate(log_text.splitlines(),1):
+        match=re.search(pattern,line)
+        if match:
+            uid,finish,tokens,count,accepted,examined=match.groups()
+            emitted=re.search(r'emits\[init=(\d+),draft=(\d+),bonus=(\d+),verify=(\d+)\]',line)
+            segments.append({'line':number,'uid':uid,'finish':finish,'tokens':int(tokens),'cycles':int(count),
+                             'accepted':int(accepted),'examined_draft_positions':int(examined),
+                             'draft_emits':int(emitted.group(2)) if emitted else 0})
+        match=re.search(r'Lightning MTP batch cost: rows=(\d+) depth=(\d+) accepts=(\[[\d, ]*\])',line)
+        if match:
+            rows,depth,counts=match.groups()
+            cycles.append({'line':number,'rows':int(rows),'depth':int(depth),'accepted_by_row':json.loads(counts)})
+        match=re.search(r'Lightning MTP batch activated for (\d+) sequences',line)
+        if match: activations.append({'line':number,'rows':int(match.group(1))})
+        if 'Lightning MTP batch parked:' in line: parked.append(number)
+    return {'segments':segments,'multirow_activations':activations,'parked_at_lines':parked,
+            'multirow_verify_observations':cycles,
+            'multirow_acceptance_observed':any(c['rows']>1 and any(a>0 for a in c['accepted_by_row']) for c in cycles)}
 
 
 def record_restoration(receipt, summary):
@@ -101,7 +129,7 @@ def smoke_tasks():
     return [t for t in quality if t['id'] in ['math-0','math-1','math-2','json-0','json-1','json-2']]+performance_tasks()[:2]
 
 
-async def validate(root, view, summary):
+async def validate(root, view, summary, require_acceptance=False):
     from transformers import AutoTokenizer
     experiment.TOKENIZER=AutoTokenizer.from_pretrained(view,local_files_only=True,trust_remote_code=False)
     tasks=smoke_tasks(); save_json(root/'tasks.json',tasks)
@@ -114,7 +142,7 @@ async def validate(root, view, summary):
                     warm=[{'id':'warmup','profile':'synthetic','messages':[{'role':'user','content':'Explain latency and throughput in a paragraph.'}],'tools':[],'max_tokens':64}]
                     await experiment.measured(root,endpoint,warm,1,'warmup-'+mode)
                     for concurrency in [1,2,4]:
-                        jobs=[{'id':task['id'],'task_id':task['id'],'profile':'synthetic','messages':[{'role':'system','content':'Answer the synthetic user task directly. Do not call tools.'},{'role':'user','content':task['prompt']}],'tools':[],'max_tokens':128} for task in tasks]
+                        jobs=[{'id':task['id'],'task_id':task['id'],'profile':'synthetic','messages':[{'role':'system','content':'Answer the synthetic user task directly. Do not call tools.'},{'role':'user','content':task['prompt']}],'tools':[],'max_tokens':256 if require_acceptance and task['kind']=='performance' else 128} for task in tasks]
                         jobs=experiment.isolate_jobs(jobs,9000+concurrency)
                         name=mode+'-c'+str(concurrency)
                         trial=await experiment.measured(root,endpoint,jobs,concurrency,name)
@@ -122,6 +150,12 @@ async def validate(root, view, summary):
                         scores=[objective_score(task,row['text']) for task,row in zip(tasks,trial['requests'])]
                         checks=[score for score in scores if score['applicable']]
                         row={'mode':mode,'concurrency':concurrency,'successful':trial['successful_requests'],'requested':len(tasks),'objective_passed':sum(score['passed'] for score in checks),'objective_total':len(checks),'drafted':sum(item['drafted'] for item in activity),'accepted':sum(item['accepted'] for item in activity),'mtp_log_summaries':activity,'makespan_s':trial['makespan_s'],'aggregate_tok_s':trial['aggregate_tok_s']}
+                        if require_acceptance:
+                            evidence=mtp_log_evidence((root/name/'server-log-excerpt.txt').read_text())
+                            row.update(require_positive_acceptance=True,segment_evidence=evidence,
+                                       drafted=sum(s['examined_draft_positions'] for s in evidence['segments']),
+                                       accepted=sum(s['accepted'] for s in evidence['segments']),
+                                       draft_emits=sum(s['draft_emits'] for s in evidence['segments']))
                         row['mtp_counters_observed']=row['drafted']>0
                         summary['conditions'].append(row)
                         for result in trial['requests']: answers[(mode,concurrency,result['id'])]=result['text']
@@ -134,7 +168,8 @@ async def validate(root, view, summary):
 
 
 def write_report(project, state, summary):
-    lines=['# oMLX MTP metadata repair validation','',f'**Status: {state["status"]}.**','',
+    title='oMLX MTP norm-overlay validation' if summary.get('require_positive_acceptance') else 'oMLX MTP metadata repair validation'
+    lines=['# '+title,'',f'**Status: {state["status"]}.**','',
         'These are short synthetic compatibility checks, separate from the full serving benchmark. A prepared or verified view alone does not establish successful model loading or generation.','',
         '| Mode | Concurrency | Requests | Objective checks | Drafted | Accepted | Draft counters observed in workload |',
         '|---|---:|---:|---:|---:|---:|---|']
@@ -145,8 +180,48 @@ def write_report(project, state, summary):
     for c,agreement in summary.get('exact_agreement',{}).items():
         lines.append(f'\nConcurrency {c}: {agreement["matching"]}/{agreement["total"]} AR/MTP outputs match exactly. Agreement is separate from correctness.')
     if state.get('error'): lines+=['','Error: '+state['error']]
-    lines+=['','Kernel/model load success alone does not establish speculative activity. Counters during a concurrency-2/4 workload do not prove simultaneous MTP decoding; absent counters alone do not establish fallback. Open-ended performance prompts are not correctness-scored and use a 128-token cap. Evidence for any attempted requests and cleanup is retained in the run directory. No cloud judge or paid API calls were made.','']
+    cap=256 if summary.get('require_positive_acceptance') else 128
+    lines+=['',f'Kernel/model load success alone does not establish speculative activity. Counters during a concurrency-2/4 workload do not prove simultaneous MTP decoding; absent counters alone do not establish fallback. Open-ended performance prompts are not correctness-scored and use a {cap}-token cap. Evidence for any attempted requests and cleanup is retained in the run directory. No cloud judge or paid API calls were made.','']
+    if summary.get('require_positive_acceptance'):
+        lines+=['For this norm-overlay diagnostic, the draft column sums examined draft positions from disjoint log segments, not every deeper proposed token. Performance probes use a 256-token cap. C1 requires accepted drafts and positive draft emits before C2/C4.','',
+                '| Mode | Concurrency | Accepted draft emits | Explicit multirow acceptance observed |',
+                '|---|---:|---:|---|']
+        for row in summary['conditions']:
+            lines.append(f'| {row["mode"]} | {row["concurrency"]} | {row.get("draft_emits",0)} | {row.get("segment_evidence",{}).get("multirow_acceptance_observed",False)} |')
     (Path(project)/'VALIDATION_REPORT.md').write_text('\n'.join(lines))
+
+
+async def run_norm_diagnostic(project, manifest_path, run_id=None):
+    """Notebook entry point for the explicitly prepared, acceptance-gated overlay."""
+    from .mtp_norm_overlay import verify_overlay
+    project=Path(project).resolve(); manifest_path=Path(manifest_path).resolve()
+    run_id=run_id or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-mtp-norm-diagnostic'
+    root=project/'runs'/run_id; root.mkdir(parents=True,exist_ok=False)
+    state={'status':'running','run_id':run_id,'pid':os.getpid()}
+    summary={'conditions':[],'restoration_verified':False,'require_positive_acceptance':True}
+    try:
+        with exclusive_lock(project/'pipeline.lock'):
+            approval=verify_overlay(manifest_path)
+            view=Path(os.environ['BENCH_OMLX_NATIVE_MODEL_DIR'])/MODEL
+            runtime=Path(os.environ['BENCH_OMLX_NATIVE_VENV'])
+            if not view.is_dir() or view.resolve()!=Path(approval['model_view']).resolve() or runtime.resolve()!=Path(approval['overlay']).resolve():
+                raise ValueError('Diagnostic runtime/model view differs from the verified overlay')
+            save_json(root/'overlay-approval.json',approval)
+            save_json(root/'source-sha256.json',{str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py')})
+            experiment.provenance(root,['omlx-ar-native','omlx-mtp-native'])
+            save_json(project/'norm-diagnostic-status.json',state)
+            await validate(root,view,summary,require_acceptance=True)
+            experiment.emit(root,'timing_complete')
+            experiment.emit(root,'services_restored')
+            state['status']='complete'
+    except BaseException as exc:
+        state.update(status='failed',error=type(exc).__name__+': '+str(exc))
+        raise
+    finally:
+        state['updated_utc']=datetime.now(timezone.utc).isoformat()
+        save_json(project/'norm-diagnostic-status.json',state); save_json(root/'summary.json',summary)
+        write_report(project,state,summary)
+    return str(root)
 
 
 def run(project, prior_project, main_id, warm_id, view, wait_timeout=86400):

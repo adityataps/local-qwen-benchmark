@@ -24,7 +24,7 @@ ACTIVE_RECEIPT=None
 
 
 def omlx_venv(label='omlx-ar'):
-    native=label=='omlx-ar-native'
+    native=label in ['omlx-ar-native','omlx-mtp-native']
     variable='BENCH_OMLX_NATIVE_VENV' if native else 'BENCH_OMLX_VENV'
     path=Path(os.environ.get(variable,str(TRIAL/('omlx-native' if native else 'omlx')/'venv'))).expanduser().resolve()
     for name in ['python','omlx']:
@@ -208,6 +208,7 @@ def engine(label, root, max_concurrency=4, warm_cache=False, omlx_mtp_enabled=Fa
     root=Path(root); root.mkdir(parents=True,exist_ok=False)
     env={**os.environ,'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','NO_COLOR':'1'}
     env.pop('ANTHROPIC_API_KEY',None)
+    env.pop('OMLX_SUPERVISED',None)
     for port in ['11434','8001','8002']:
         listeners=command(['/usr/sbin/lsof','-nP','-iTCP:'+port,'-sTCP:LISTEN'],check=False)
         if listeners.stdout.strip(): raise RuntimeError('An inference listener is already active on '+port)
@@ -224,12 +225,20 @@ def engine(label, root, max_concurrency=4, warm_cache=False, omlx_mtp_enabled=Fa
         endpoint.update(base_url='http://127.0.0.1:8002/v1',model='qwen-benchmark')
         if not warm_cache: endpoint['extras']['metadata']={'cache_mode':'bypass'}
         health='http://127.0.0.1:8002/health'
-    elif label in ['omlx-ar','omlx-ar-native']:
+    elif label in ['omlx-ar','omlx-ar-native','omlx-mtp-native']:
         v=omlx_venv(label)/'bin'
+        omlx_mtp_enabled=omlx_mtp_enabled or label=='omlx-mtp-native'
         settings="from pathlib import Path; from omlx.model_settings import ModelSettings,ModelSettingsManager; m=ModelSettingsManager(Path("+repr(str(root))+")); m.set_settings("+repr(MODEL)+",ModelSettings(max_context_window=65536,max_tokens=2048,mtp_enabled="+repr(bool(omlx_mtp_enabled))+",chat_template_kwargs={'enable_thinking':False},is_default=True))"
         command([v/'python','-c',settings],env=env)
-        model_dir=Path(omlx_model_dir) if omlx_model_dir is not None else TRIAL/'omlx/omlx-models'
+        if omlx_model_dir is not None:
+            model_dir=Path(omlx_model_dir)
+        elif label in ['omlx-ar-native','omlx-mtp-native']:
+            model_dir=Path(os.environ.get('BENCH_OMLX_NATIVE_MODEL_DIR',str(TRIAL/'omlx/omlx-models')))
+        else:
+            model_dir=TRIAL/'omlx/omlx-models'
         args=[v/'omlx','serve','--model-dir',model_dir,'--base-path',root,'--host','127.0.0.1','--port','8001','--max-concurrent-requests',str(max_concurrency),'--no-hf-cache','--headless']
+        if os.environ.get('BENCH_OMLX_LOG_LEVEL'):
+            args+=['--log-level',os.environ['BENCH_OMLX_LOG_LEVEL']]
         args+=['--paged-ssd-cache-dir',root/'cache','--paged-ssd-cache-max-size','4GB','--hot-cache-max-size','1GB'] if warm_cache else ['--no-cache']
         endpoint.update(base_url='http://127.0.0.1:8001/v1',model=MODEL)
         endpoint['runtime_venv']=str(v.parent)

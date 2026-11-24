@@ -19,6 +19,7 @@ class HostTest(unittest.TestCase):
                 for name in ['python','omlx']: (runtime/'bin'/name).touch()
             with patch.dict(os.environ,{'BENCH_OMLX_VENV':str(baseline),'BENCH_OMLX_NATIVE_VENV':str(native)}):
                 self.assertTrue(host.omlx_venv('omlx-ar-native').samefile(native))
+                self.assertTrue(host.omlx_venv('omlx-mtp-native').samefile(native))
                 self.assertTrue(host.omlx_venv('omlx-ar').samefile(baseline))
     def test_explicit_omlx_environment_must_be_complete_before_selection(self):
         self.assertTrue(callable(getattr(host,'omlx_venv',None)), 'isolated oMLX runtime selection missing')

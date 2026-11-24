@@ -12,8 +12,24 @@ def digest(value):
 
 def render_jobs(jobs, tokenizer):
     result=copy.deepcopy(jobs)
+    words=None
+    if any(job.get('cache_isolation_nonce') for job in result):
+        vocab=tokenizer.get_vocab()
+        # Two independently selected word tokens avoid a long common nonce prefix.
+        # The second has a single-token leading-space form in the shared tokenizer.
+        words=sorted(w for w in vocab if w.isascii() and w.isalpha() and 4<=len(w)<=20 and 'Ġ'+w in vocab)
+        if not words: raise ValueError('Tokenizer has no audited isolation-word vocabulary')
     for job in result:
         prompt=tokenizer.apply_chat_template(job['messages'],tools=job.get('tools') or None,tokenize=False,add_generation_prompt=True,enable_thinking=False)
+        nonce=job.get('cache_isolation_nonce')
+        if nonce:
+            header='<|im_start|>system\n'
+            if not prompt.startswith(header):
+                raise ValueError('Cold isolation requires the audited Qwen system header')
+            left=words[int(nonce[:16],16)%len(words)]
+            right=words[int(nonce[16:32],16)%len(words)]
+            prefix=f'{left} {right} <benchmark_isolation>{nonce}</benchmark_isolation>\n'
+            prompt=header+prefix+prompt[len(header):]
         ids=tokenizer.encode(prompt,add_special_tokens=False)
         job.update(prompt=prompt,prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),expected_input_tokens=len(ids),token_ids_sha256=digest(ids))
     return result
