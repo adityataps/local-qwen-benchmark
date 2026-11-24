@@ -86,7 +86,13 @@ def make_trial(root, condition, configuration, concurrency, schedule, stage):
         ],
         "requests": requests,
     }
+    if configuration.startswith("omlx"):
+        trial["endpoint"]["mtp_requested"] = configuration == "omlx-mtp-native"
     trial_checkpoint(root / condition, trial)
+    put(root / condition / "host-telemetry.json", {
+        "before": {"swap": "vm.swapusage: used = 32.00M", "processes": SECRET}, "samples": [],
+        "after": {"swap": "vm.swapusage: used = 32.00M", "processes": SECRET},
+    })
 
 
 def write_run(root, stage):
@@ -364,23 +370,174 @@ class FollowupExportTest(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_integration_exports_failed_status_without_client_text_or_paths(self):
-        path = self.main.parent / "integration-summary.json"
-        put(path, {
-            "schema_version": 1, "status": "failed", "target_configuration": "production-mtplx-restored",
-            "concurrent_clients": 2, "restricted_to_file_read": True, "timing_comparison_eligible": False,
-            "configuration_hashes_unchanged": True, "first_dispatch_gap_s": .005, "error": SECRET,
-            "clients": [
-                {"profile": "hermes", "success": True, "exact_final_value": True, "returncode": 0,
-                 "end_to_end_s": 2.0, "tool_result_requests": 1, "result": SECRET},
-                {"profile": "openclaw", "success": False, "exact_final_value": False, "returncode": 1,
-                 "end_to_end_s": 1.0, "tool_result_requests": 0, "result": SECRET},
-            ],
-        })
+        from hashlib import sha256
+        from unittest.mock import patch
+        from scripts import check_agent_integration as probe
+
+        project = self.main.parent / "copied-project"
+        runs = project / "runs"
+        runs.mkdir(parents=True)
+        for timing_run in (self.main, self.warm):
+            (runs / timing_run.name).symlink_to(timing_run, target_is_directory=True)
+        put(project / "pipeline-status.json", {"status": "complete", "main_run_id": self.main.name,
+                                              "warm_run_id": self.warm.name})
+        config = {"config_hashes": {"/Users/studio/.hermes/config.yaml": HEX,
+                                    "/Users/studio/.openclaw/openclaw.json": HEX}}
+        def write_private_client(profile, root, *args):
+            workspace = root / profile
+            workspace.mkdir()
+            value = profile.upper() + "-" + "c" * 32
+            fixture = workspace / "input.json"
+            put(fixture, {"result": value})
+            first = {"allowed": True, "has_tool_result": False, "contains_fixture": False,
+                     "fixture_in_tool_result": False}
+            reader = profile == "hermes"
+            events = [first, {k: True for k in first}] if reader else [first]
+            put(workspace / "relay.private.json", {"fixture_sha256": sha256(fixture.read_bytes()).hexdigest(),
+                "first_dispatch_offset_s": .01 if reader else .015, "requests": events})
+            put(workspace / "launch.private.json", {"returncode": 0 if reader else 1, "timed_out": False,
+                                                   "end_to_end_s": 2.0})
+            if reader:
+                put(workspace / "result.private.json", {"completed": True, "final_response": value,
+                                                       "messages": [SECRET]})
+            else:
+                put(workspace / "stdout.private.log", {"ok": False, "status": "error", "final": SECRET})
+        with patch.object(probe, "run_client", write_private_client), patch(
+                "qwen_bench.host.snapshot", return_value=config):
+            probe.run(project, "integration")
+        path = runs / "integration/summary.json"
         self.export(integration=path)
         public_path = self.output / "actual-agent-integration.json"
         public = read(public_path)
         self.assertFalse(public["timing_comparison_eligible"])
         self.assertEqual(public["status"], "failed")
-        self.assertEqual(public["first_dispatch_gap_s"], .005)
+        self.assertAlmostEqual(public["first_dispatch_gap_s"], .005)
         self.assertEqual([client["success"] for client in public["clients"]], [True, False])
         self.assertNotIn(SECRET, public_path.read_text())
+
+        self.assertNotIn("receipt_sha256", public)
+        self.assertNotIn("HERMES-" + "c" * 32, public_path.read_text())
+        from scripts.export_followup_results import integration_summary
+        (path.parent / "configuration-after.private.json").unlink()
+        with self.assertRaises(ValueError):
+            integration_summary(path)
+
+    def test_unsubstantiated_success_cannot_be_exported(self):
+        path = self.main.parent / "runs/probe/summary.json"
+        path.parent.mkdir(parents=True)
+        put(path, {"schema_version": 1, "status": "complete", "target_configuration": "production-mtplx-restored",
+                   "concurrent_clients": 2, "restricted_to_file_read": True, "timing_comparison_eligible": False,
+                   "configuration_hashes_unchanged": True, "clients": [
+                       {"profile": name, "success": True, "llm_requests": 0, "tool_result_requests": 0}
+                       for name in ("hermes", "openclaw")]})
+        with self.assertRaises(ValueError):
+            self.export(integration=path)
+        self.assertFalse(self.output.exists())
+
+    def test_missing_telemetry_refuses_a_complete_run(self):
+        condition = self.warm / "warm-throughput-mtplx-mtp-c4"
+        (condition / "host-telemetry.json").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing host telemetry.*warm-throughput-mtplx-mtp-c4"):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_invalid_telemetry_refuses_a_complete_run(self):
+        path = self.main / "throughput-r0-omlx-ar-native-c1" / "host-telemetry.json"
+        for data in (
+            {"before": [], "samples": [], "after": {}},
+            {"before": {}, "samples": {}, "after": {}},
+            {"before": {}, "samples": [{}], "after": None},
+            {"before": {}, "samples": [42], "after": {}},
+        ):
+            with self.subTest(data=data):
+                put(path, data)
+                with self.assertRaisesRegex(ValueError, "Invalid host telemetry"):
+                    self.export()
+                self.assertFalse(self.output.exists())
+
+    def test_missing_optional_host_counters_are_null_with_valid_samples(self):
+        self.export()
+        trials = read(self.output / "measurements.json")["trials"]
+        self.assertTrue(all(r["telemetry"]["samples"] == 2 for r in trials))
+        self.assertEqual(trials[0]["telemetry"]["sampled_swap_used_peak_bytes"], 32 * 1024**2)
+        self.assertIsNone(trials[0]["telemetry"]["sampled_compressor_peak_bytes"])
+        self.assertIsNone(trials[0]["telemetry"]["swap_in_pages_delta"])
+
+    def test_omlx_scope_counts_segments_and_separates_head_and_context_copy(self):
+        ar = self.main / "throughput-r0-omlx-ar-native-c2"
+        mtp = self.main / "throughput-r0-omlx-mtp-native-c2"
+        (ar / "server-log-excerpt.txt").write_text(f"INFO started {SECRET}\n")
+        (mtp / "server-log-excerpt.txt").write_text(
+            "INFO Lightning MTP batch activated for 2 sequences\n"
+            f"INFO MTP[{SECRET}] finish=paused tokens=8 cycles=3 accept=3/7 copy=2/4 "
+            "emits[init=1,draft=5,bonus=0,verify=2]\n"
+            f"INFO MTP[{SECRET}] finish=length tokens=8 cycles=3 accept=1/2 "
+            "emits[init=0,draft=1,bonus=0,verify=2]\n"
+            "INFO Lightning MTP batch parked: batch size changed\n"
+        )
+        self.export()
+        public = self.output / "measurements.json"
+        rows = {r["condition"]: r for r in read(public)["trials"]}
+        self.assertNotIn(SECRET, public.read_text())
+        evidence = rows[mtp.name]["speculation"]
+        self.assertEqual(evidence["scope"], "observed_segments_in_trial_log_excerpt")
+        self.assertTrue(evidence["mtp_requested"])
+        self.assertEqual(evidence["status"], "observed")
+        self.assertEqual(evidence["observed_segments"], 2)
+        self.assertEqual(evidence["observed_request_uids"], 1)
+        self.assertEqual((evidence["head_accepted"], evidence["head_examined_positions"]), (4, 9))
+        self.assertEqual(evidence["draft_emits"], 6)
+        self.assertEqual((evidence["context_copy_accepted"], evidence["context_copy_drafted"]), (2, 4))
+        self.assertEqual(evidence["context_copy_segments"], 1)
+        self.assertEqual((evidence["batch_activation_messages"], evidence["batch_parking_messages"]), (1, 1))
+        self.assertFalse(evidence["multirow_verify_trace_observed"])
+        self.assertFalse(evidence["multirow_head_acceptance_observed"])
+        ar_evidence = rows[ar.name]["speculation"]
+        self.assertFalse(ar_evidence["mtp_requested"])
+        self.assertEqual(ar_evidence["status"], "no_matching_log_entries")
+        self.assertEqual(ar_evidence["observed_segments"], 0)
+        self.assertIsNone(ar_evidence["head_accepted"])
+
+    def test_mtplx_exports_only_latest_request_counters_at_trial_end(self):
+        case = self.warm / "warm-throughput-mtplx-mtp-c4"
+        put(case / "metrics.json", {
+            "latest": {"generation_mode": "mtp", "mtp_depth": 3, "accepted_drafts": 35,
+                       "rejected_drafts": 25, "drafted_tokens": 85, "verify_calls": 29,
+                       "accepted_by_depth": [21, 11, 3], "drafted_by_depth": [29, 28, 28],
+                       "context_copy_active": True, "context_copy_drafted_tokens": 16,
+                       "context_copy_accepted_tokens": 12, "context_copy_disabled_reason": SECRET,
+                       "request_id": SECRET},
+            "recent": [{"accepted_drafts": 2000, "drafted_tokens": 5000, "request_id": SECRET}],
+        })
+        self.export()
+        path = self.output / "measurements.json"
+        rows = {r["condition"]: r for r in read(path)["trials"]}
+        evidence = rows[case.name]["speculation"]
+        self.assertTrue(evidence["available"])
+        self.assertEqual(evidence["scope"], "last_request_at_trial_end")
+        self.assertEqual((evidence["accepted_drafts"], evidence["drafted_tokens"], evidence["verify_calls"]),
+                         (35, 85, 29))
+        self.assertEqual(evidence["accepted_by_depth"], [21, 11, 3])
+        self.assertEqual(evidence["drafted_by_depth"], [29, 28, 28])
+        self.assertEqual(evidence["context_copy_accepted_tokens"], 12)
+        self.assertNotIn("recent", evidence)
+        self.assertNotIn(SECRET, path.read_text())
+        missing = rows["warm-throughput-mtplx-ar-c4"]["speculation"]
+        self.assertEqual(missing["status"], "metrics_file_missing")
+        self.assertFalse(missing["available"])
+        self.assertIsNone(missing["drafted_tokens"])
+
+    def test_ollama_default_speculation_reports_native_request_summary_counts(self):
+        case = self.warm / "warm-throughput-ollama-ar-c2"
+        (case / "server-log-excerpt.txt").write_text(
+            f'INFO msg="speculative decode stats" iterations=6 drafted=14 accepted=4 depth_over_time="{SECRET}"\n'
+            'INFO msg="speculative decode stats" iterations=5 drafted=9 accepted=3\n'
+            'INFO msg="other stats" drafted=50000 accepted=40000\n'
+        )
+        self.export()
+        rows = {r["condition"]: r for r in read(self.output / "measurements.json")["trials"]}
+        evidence = rows[case.name]["speculation"]
+        self.assertEqual(evidence["requested_decoder"], "default_speculation")
+        self.assertEqual(evidence["scope"], "observed_request_summaries_in_trial_log_excerpt")
+        self.assertEqual(evidence["observed_request_summaries"], 2)
+        self.assertEqual((evidence["accepted_tokens"], evidence["drafted_tokens"]), (7, 23))

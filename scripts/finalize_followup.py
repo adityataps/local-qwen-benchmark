@@ -23,6 +23,101 @@ SNAPSHOT='2026-11-24-final-comparison'
 MAIN='20261124-final-main';WARM='20261124-final-warm'
 REMOTE='git@github.com:adityataps/local-qwen-benchmark.git'
 URL='https://github.com/adityataps/local-qwen-benchmark'
+SNAPSHOT_FILES=('measurements.json','provenance.json','quality.json','judge-summary.json',
+                'norm-diagnostic.json','actual-agent-integration.json','README.md',
+                'throughput.png','warm-throughput.png')
+
+
+def checkpoint(path,state,**updates):
+    if updates.get('status') not in [None,'failed']:state.pop('error',None)
+    state.update(updates,updated_utc=datetime.now(timezone.utc).isoformat());save_json(path,state)
+
+
+def digest_file(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def snapshot_paths(snapshot):
+    entries=list(snapshot.iterdir())
+    if {p.name for p in entries}!=set(SNAPSHOT_FILES) or any(not p.is_file() or p.is_symlink() for p in entries):
+        raise RuntimeError('Snapshot must contain exactly the approved generated files')
+    return [snapshot/name for name in SNAPSHOT_FILES]
+
+
+def allowed_paths():
+    return {'README.md','results/README.md'}|{'results/'+SNAPSHOT+'/'+name for name in SNAPSHOT_FILES}
+
+
+def dirty_paths(repo):
+    paths=set()
+    for args in [['git','diff','--name-only'],['git','diff','--cached','--name-only'],['git','ls-files','--others','--exclude-standard']]:
+        paths.update(command(args,repo).splitlines())
+    return paths
+
+
+def verify_generated(repo,state):
+    expected=state.get('generated_files',{})
+    if set(expected)!=allowed_paths():raise RuntimeError('Generated artifact identity is incomplete')
+    snapshot_paths(repo/'results'/SNAPSHOT)
+    if dirty_paths(repo)-allowed_paths():raise RuntimeError('Publishing checkout contains unrelated edits')
+    for name,expected_hash in expected.items():
+        path=repo/name
+        if not path.is_file() or path.is_symlink() or digest_file(path)!=expected_hash:
+            raise RuntimeError('Generated artifact changed: '+name)
+
+
+def git_blob(repo,commit,name):
+    result=subprocess.run(['git','show',commit+':'+name],cwd=repo,capture_output=True,check=True)
+    return result.stdout
+
+
+def commit_artifacts(repo,state,status_path):
+    verify_generated(repo,state)
+    head=command(['git','rev-parse','HEAD'],repo)
+    if state.get('result_commit'):
+        if head!=state['result_commit']:raise RuntimeError('Publishing HEAD changed after the recorded result commit')
+        return head
+    base=state['source_commit']
+    if head!=base:
+        # Recover a commit that succeeded just before the checkpoint write failed.
+        changed=set(command(['git','diff','--name-only',base,head],repo).splitlines())
+        if command(['git','rev-parse','HEAD^'],repo)!=base or not changed<=allowed_paths():
+            raise RuntimeError('Publishing history changed outside this result transaction')
+        for name,expected in state['generated_files'].items():
+            if hashlib.sha256(git_blob(repo,head,name)).hexdigest()!=expected:raise RuntimeError('Committed artifact differs from its recorded identity')
+    else:
+        command(['git','add','--',*sorted(state['generated_files'])],repo)
+        staged=set(command(['git','diff','--cached','--name-only'],repo).splitlines())
+        if not staged<=allowed_paths():raise RuntimeError('Unexpected staged publication paths')
+        command(['git','diff','--cached','--check'],repo)
+        if staged:command(['git','commit','-m','Add completed five-configuration Qwen benchmark results'],repo)
+        head=command(['git','rev-parse','HEAD'],repo)
+    checkpoint(status_path,state,result_commit=head,status='committed')
+    return head
+
+
+def publish_commit(repo,state,status_path,expected_remote=REMOTE):
+    if command(['git','remote','get-url','origin'],repo)!=expected_remote:raise RuntimeError('Unexpected publication remote')
+    head=command(['git','rev-parse','HEAD'],repo)
+    if head!=state['result_commit']:raise RuntimeError('Publishing commit changed')
+    env={**os.environ,'GIT_TERMINAL_PROMPT':'0','GIT_SSH_COMMAND':'ssh -o BatchMode=yes -o ConnectTimeout=10'}
+    remote=command(['git','ls-remote','origin','refs/heads/main'],repo,env=env).split()[0]
+    if remote!=head:
+        command(['git','fetch','origin','main'],repo,env=env)
+        contains=subprocess.run(['git','merge-base','--is-ancestor',head,remote],cwd=repo,capture_output=True).returncode==0
+    else:contains=True
+    if contains:
+        checkpoint(status_path,state,main_verified=True,commit=head,status='published')
+        return head
+    if state.get('main_verified'):raise RuntimeError('Remote main no longer contains the previously verified result commit')
+    command(['git','push','origin','HEAD:refs/heads/finish-comparison'],repo,env=env)
+    checkpoint(status_path,state,branch_pushed=True,status='branch_pushed')
+    command(['git','push','origin','HEAD:refs/heads/main'],repo,env=env)
+    remote=command(['git','ls-remote','origin','refs/heads/main'],repo,env=env).split()[0]
+    if remote!=head:
+        command(['git','fetch','origin','main'],repo,env=env)
+        command(['git','merge-base','--is-ancestor',head,'origin/main'],repo)
+    checkpoint(status_path,state,main_verified=True,commit=head,status='published')
+    return head
 
 
 def require_pipeline(project):
@@ -50,6 +145,11 @@ def edit_note(path,transform,backup):
 
 
 def update_vault(vault,snapshot,backup,integration_passed):
+    provenance=json.loads((snapshot/'provenance.json').read_text())
+    if provenance.get('timing_and_restoration_verified') is not True:raise RuntimeError('Do not update completion notes without verified evidence')
+    trials=json.loads((snapshot/'measurements.json').read_text())['trials']
+    warm=[t for t in trials if t['condition'].startswith('warm-throughput-')]
+    reused=sum(t['cache_state']=='reused' for t in warm)
     blog=vault/'Personal/Blog';folder=blog/POST
     if not (folder/(POST+'.md')).is_file():
         matches=list(blog.rglob(POST+'.md'))
@@ -92,20 +192,38 @@ def update_vault(vault,snapshot,backup,integration_passed):
     remaining=folder/'Qwen benchmark - Remaining tests.md'
     if remaining.exists():
         def completed(text):
-            notice='> [!success] Required comparison complete\n> Cold repeated timing, matched mixed-agent pairs, cache-enabled replay, objective checks, Claude grading and numeric reporting are complete. See '+link+'. Optional extensions below remain separate.\n\n'
-            if notice not in text:
-                position=text.find('\n',text.find('# Qwen benchmark'))
-                text=text[:position+1]+'\n'+notice+text[position+1:]
-            start=text.find('**Execution started:');end=text.find('## Already complete',start)
-            if start>=0 and end>start:
-                text=text[:start]+'**Completed November 24, 2026.** All five configurations finished the required matrix and grading. The full comparison and recorded integration outcome are in '+link+'. No alternate checkpoint was needed after the norm-convention repair.\n\n'+text[end:]
-            boundary=text.find('## Optional deployment checks')
-            if boundary>=0:text=text[:boundary].replace('- [ ]','- [x]')+text[boundary:]
-            if integration_passed:text=text.replace('- [ ] Repeat bounded actual Hermes + OpenClaw agent tasks together','- [x] Repeat bounded actual Hermes + OpenClaw agent tasks together')
             marker='<!-- final-completion: '+MAIN+' -->'
-            if marker not in text:text+='\n\n'+marker+'\n\nFinal result: '+link+'. The current checkpoint validated MTP head acceptance, so the alternate-checkpoint download was unnecessary. Actual-agent read-only integration: '+('passed.' if integration_passed else 'did not fully pass; see the recorded outcome, separately from the serving benchmark.')+'\n'
+            if marker in text:return text
+            notice='> [!success] Required comparison complete\n> The repeated cold matrix, matched pairs, cache-enabled replay and answer evaluation are complete. See '+link+f'. Reuse was verified in {reused}/{len(warm)} cache-enabled conditions; other counter states remain visible. Optional extensions are separate.\n\n'
+            title=re.search(r'^# .+$',text,re.M)
+            position=title.end() if title else 0;text=text[:position]+'\n\n'+notice+text[position:]
+            if '**Execution started:' in text:text=text.replace('**Execution started:','## Prior execution notes (preserved history)\n\n**Execution started:',1)
+            done=('Pin and record the same checkpoint','Run MTPLX AR and MTP depth 3','Finish five matched repetitions',
+                  'Record actual drafted/accepted tokens','Pilot the full 16-job','Require zero long-prefix reuse',
+                  'If the pilot passes, complete','Generate the missing MTPLX and Ollama quality responses',
+                  'Run the same local integer/JSON checks','Grade screened synthetic/redacted','Report denominators',
+                  'Establish genuine accepted draft tokens','At concurrency 2/4, inspect scheduler/request-level evidence',
+                  'Once acceptance is established, run matched oMLX')
+            lines=[]
+            for line in text.splitlines():
+                if line.startswith('- [ ] '):
+                    item=line[6:]
+                    if any(item.startswith(prefix) for prefix in done):line='- [x] '+item
+                    elif item.startswith('Run the separate warm-prefix chat replay'):
+                        line=f'- [x] Run the separate cache-enabled chat replay; observed reuse in {reused}/{len(warm)} conditions, with all counter states retained.'
+                    elif item.startswith('If isolation cannot be achieved'):
+                        line='- Not applicable: the cold-isolation gate passed. The cache-enabled fallback was not needed.'
+                    elif item.startswith('Use bounded synthetic deterministic probes') or item.startswith('Compare known-working MTPLX draft/target behavior'):
+                        line='- The source/norm-vector audit and positive live head acceptance resolved zero acceptance; an additional per-token differential trace was not run.'
+                lines.append(line)
+            text='\n'.join(lines)+'\n'
+            text+='\n'+marker+'\n\nFinal result: '+link+'. No alternate checkpoint was needed. The separate restricted file-tool integration '+('passed' if integration_passed else 'did not fully pass')+'; full-workspace, GUI and broader-tool validation remain optional.\n'
             return text
         edit_note(remaining,completed,backup)
+    research=folder/'Qwen benchmark - Research.md'
+    if research.exists():
+        marker='<!-- final-research: '+MAIN+' -->'
+        edit_note(research,lambda text:text if marker in text else text+'\n\n## Final matched comparison — November 24, 2026\n\n'+marker+'\n\n'+link+' records the completed post-template cold matrix, separate cache-enabled replay and answer evaluation. The earlier pilot, zero-acceptance and metadata-repair passages above are preserved as historical investigation. The norm convention was repaired without changing tensor files.\n',backup)
     return final
 
 
@@ -115,20 +233,71 @@ def command(args,cwd,timeout=300,env=None):
     return result.stdout.strip()
 
 
-def finish(project,publish=False):
+def prepare_artifacts(project,state,status_path):
     from scripts.export_followup_results import export_results
     from scripts.build_followup_report import build
+    integration=project/'runs/20261124-actual-agent-integration/summary.json'
+    snapshot=SOURCE/'results'/SNAPSHOT
+    with TemporaryDirectory(prefix='.finalization-check-',dir=project/'runs'/MAIN) as temporary:
+        expected=Path(temporary)/'snapshot'
+        export_results(project/'runs'/MAIN,project/'runs'/WARM,expected,
+                       project/'runs/20261124-omlx-mtp-norm-diagnostic',integration)
+        build(expected);paths=snapshot_paths(expected)
+        generated={str(Path('results')/SNAPSHOT/path.name):digest_file(path) for path in paths}
+        base_docs={name:git_blob(SOURCE,state['source_commit'],name) for name in ['README.md','results/README.md']}
+        readme=base_docs['README.md'].decode()
+        old='**Completed:** the oMLX native-kernel comparison and an isolated MTP metadata-repair smoke test. **Still open:** the complete Ollama/oMLX/MTPLX comparison, Ollama cold-cache isolation, and productive MTP decoding in oMLX.'
+        new=f'**Completed:** the [five-configuration matched comparison](results/{SNAPSHOT}/README.md), cold/cache-enabled replay, answer evaluation, and a productive MTP norm-convention diagnostic. Historical studies and the restricted actual-agent integration outcome remain separately labelled.'
+        readme=readme.replace(old,new)
+        if f'results/{SNAPSHOT}/README.md' not in readme:readme+='\n\n'+new+'\n'
+        index=base_docs['results/README.md'].decode()
+        if SNAPSHOT not in index:index+=f'\n- [Final five-configuration comparison]({SNAPSHOT}/README.md): post-template isolation, native oMLX AR/MTP, serial MTPLX AR/MTP, installed Ollama default speculation, and answer evaluation.\n'
+        docs={'README.md':readme.encode(),'results/README.md':index.encode()}
+        generated.update({name:hashlib.sha256(data).hexdigest() for name,data in docs.items()})
+        if state.get('generated_files') and state['generated_files']!=generated:
+            raise RuntimeError('Validated artifact identity changed; preserve the prior snapshot for investigation')
+        if snapshot.exists():
+            for entry in snapshot.iterdir():
+                if entry.name not in SNAPSHOT_FILES or not entry.is_file() or entry.is_symlink():
+                    raise RuntimeError('Unexpected existing snapshot entry')
+        checkpoint(status_path,state,generated_files=generated,status='artifacts_verified')
+        snapshot.mkdir(parents=True,exist_ok=True)
+        for path in paths:
+            target=snapshot/path.name
+            if target.exists():
+                if digest_file(target)!=generated[str(Path('results')/SNAPSHOT/path.name)]:
+                    raise RuntimeError('Existing generated file differs: '+path.name)
+            else:shutil.copy2(path,target)
+        for name,data in docs.items():
+            target=SOURCE/name
+            if target.read_bytes() not in [base_docs[name],data]:raise RuntimeError('Unrelated edit in '+name)
+            target.write_bytes(data)
+    verify_generated(SOURCE,state)
+    for path in snapshot_paths(snapshot):
+        if path.suffix in ['.json','.md'] and re.search(r'/Users/|/private/|sk-ant-|Bearer ',path.read_text()):
+            raise RuntimeError('Unexpected private data in numeric snapshot')
+    return snapshot
+
+
+def finish(project,publish=False):
+    from scripts.check_agent_integration import verify_saved_integration
     from nbclient import NotebookClient
     import nbformat
     require_pipeline(project)
-    if command(['git','status','--porcelain'],SOURCE):raise RuntimeError('Publishing checkout has existing changes')
     if command(['git','remote','get-url','origin'],SOURCE)!=REMOTE:raise RuntimeError('Unexpected publication remote')
     if command(['git','branch','--show-current'],SOURCE)!='finish-comparison':raise RuntimeError('Unexpected publishing branch')
-    evidence=project/'runs'/MAIN;status={'status':'postprocessing','pid':os.getpid(),'main_run_id':MAIN}
     status_path=project/'postprocessing-status.json'
-    def save():status['updated_utc']=datetime.now(timezone.utc).isoformat();save_json(status_path,status)
+    state=json.loads(status_path.read_text()) if status_path.exists() else {}
+    pipeline_sha=digest_file(project/'pipeline-status.json')
+    if not state.get('source_commit'):
+        if dirty_paths(SOURCE):raise RuntimeError('Publishing checkout has pre-existing changes')
+        state={'status':'postprocessing','pid':os.getpid(),'main_run_id':MAIN,
+               'source_commit':command(['git','rev-parse','HEAD'],SOURCE),'pipeline_sha256':pipeline_sha}
+        checkpoint(status_path,state)
+    if state.get('pipeline_sha256')!=pipeline_sha:raise RuntimeError('Completed pipeline identity changed')
+    if dirty_paths(SOURCE)-allowed_paths():raise RuntimeError('Publishing checkout has unrelated edits')
+    evidence=project/'runs'/MAIN
     try:
-        save()
         with exclusive_lock(project/'pipeline.lock'):
             integration=project/'runs/20261124-actual-agent-integration/summary.json'
             if not integration.exists():
@@ -136,44 +305,25 @@ def finish(project,publish=False):
                 with exclusive_lock(Path.home()/'.local/share/qwen-serving-benchmark.lock'):
                     result=subprocess.run([sys.executable,str(SOURCE/'scripts/run_agent_integration_notebook.py')],cwd=SOURCE,env=env,capture_output=True,text=True,timeout=660)
                 (project/'agent-integration-notebook.log').write_text(result.stdout+'\n'+result.stderr)
-            if not integration.exists():raise RuntimeError('Actual-agent check produced no outcome; preserve benchmark and inspect the probe log')
-            snapshot=SOURCE/'results'/SNAPSHOT
-            export_results(project/'runs'/MAIN,project/'runs'/WARM,snapshot,project/'runs/20261124-omlx-mtp-norm-diagnostic',integration)
-            build(snapshot)
-            for path in snapshot.iterdir():
-                if path.suffix in ['.json','.md'] and re.search(r'/Users/|/private/|sk-ant-|Bearer ',path.read_text()):raise RuntimeError('Unexpected private data in numeric snapshot')
-            notebook=nbformat.read(SOURCE/'notebooks/Results.ipynb',as_version=4);nbformat.validate(notebook)
-            if any(c.get('outputs') or c.get('execution_count') is not None for c in notebook.cells if c.cell_type=='code'):raise RuntimeError('Source analysis notebook has executed outputs')
-            NotebookClient(notebook,timeout=180,kernel_name='qwen-benchmark',resources={'metadata':{'path':str(SOURCE)}}).execute()
-            nbformat.write(notebook,evidence/'Results-executed.ipynb')
-            command([sys.executable,'-m','unittest','discover','-s','tests'],SOURCE,timeout=180)
-            readme=SOURCE/'README.md';text=readme.read_text()
-            old='**Completed:** the oMLX native-kernel comparison and an isolated MTP metadata-repair smoke test. **Still open:** the complete Ollama/oMLX/MTPLX comparison, Ollama cold-cache isolation, and productive MTP decoding in oMLX.'
-            new=f'**Completed:** the [five-configuration matched comparison](results/{SNAPSHOT}/README.md), cold/warm replay, answer evaluation, and a productive MTP norm-convention diagnostic. Historical kernel and metadata-only studies remain separate. The actual-agent integration outcome is recorded in the final report.'
-            text=text.replace(old,new)
-            if f'results/{SNAPSHOT}/README.md' not in text:text+='\n\n'+new+'\n'
-            readme.write_text(text)
-            index=SOURCE/'results/README.md';entry=f'\n- [Final five-configuration comparison]({SNAPSHOT}/README.md): post-template isolation, native oMLX AR/MTP, serial MTPLX AR/MTP, installed Ollama default speculation, and answer evaluation.\n'
-            if SNAPSHOT not in index.read_text():index.write_text(index.read_text()+entry)
-            status.update(status='validated_ready_to_publish',integration_status=json.loads(integration.read_text())['status']);save()
+            checked=verify_saved_integration(project,integration)
+            checkpoint(status_path,state,integration_status=checked['status'],status='integration_verified')
+            snapshot=prepare_artifacts(project,state,status_path)
+            if not state.get('validation_complete'):
+                notebook=nbformat.read(SOURCE/'notebooks/Results.ipynb',as_version=4);nbformat.validate(notebook)
+                if any(c.get('outputs') or c.get('execution_count') is not None for c in notebook.cells if c.cell_type=='code'):
+                    raise RuntimeError('Source analysis notebook has executed outputs')
+                NotebookClient(notebook,timeout=180,kernel_name='qwen-benchmark',resources={'metadata':{'path':str(SOURCE)}}).execute()
+                nbformat.write(notebook,evidence/'Results-executed.ipynb')
+                command([sys.executable,'-m','unittest','discover','-s','tests'],SOURCE,timeout=180)
+                checkpoint(status_path,state,validation_complete=True,status='validated_ready_to_publish')
             if publish:
-                command(['git','add','--',str(Path('results')/SNAPSHOT),'README.md','results/README.md'],SOURCE)
-                paths=command(['git','diff','--cached','--name-only'],SOURCE).splitlines()
-                if not paths or any(p not in ['README.md','results/README.md'] and not p.startswith('results/'+SNAPSHOT+'/') for p in paths):raise RuntimeError('Unexpected staged publication paths')
-                command(['git','diff','--cached','--check'],SOURCE)
-                command(['git','commit','-m','Add completed five-configuration Qwen benchmark results'],SOURCE)
-                git_env={**os.environ,'GIT_TERMINAL_PROMPT':'0','GIT_SSH_COMMAND':'ssh -o BatchMode=yes -o ConnectTimeout=10'}
-                command(['git','push','origin','HEAD:refs/heads/finish-comparison'],SOURCE,env=git_env)
-                command(['git','push','origin','HEAD:refs/heads/main'],SOURCE,env=git_env)
-                head=command(['git','rev-parse','HEAD'],SOURCE)
-                remote=command(['git','ls-remote','origin','refs/heads/main'],SOURCE,env=git_env).split()[0]
-                if remote!=head:raise RuntimeError('Published main SHA changed before verification')
-                status.update(status='published',commit=head);save()
-                final=update_vault(Path.home()/'Local/Obsidian Vault',snapshot,evidence/'obsidian-backups',status['integration_status']=='complete')
-                status.update(status='complete',report_url=URL+'/blob/main/results/'+SNAPSHOT+'/README.md',obsidian_note=str(final));save()
+                commit_artifacts(SOURCE,state,status_path)
+                publish_commit(SOURCE,state,status_path)
+                final=update_vault(Path.home()/'Local/Obsidian Vault',snapshot,evidence/'obsidian-backups',state['integration_status']=='complete')
+                checkpoint(status_path,state,status='complete',report_url=URL+'/blob/main/results/'+SNAPSHOT+'/README.md',obsidian_note=str(final))
     except BaseException as exc:
-        status.update(status='failed',error=type(exc).__name__+': '+str(exc));save();raise
-    return status
+        checkpoint(status_path,state,status='failed',error=type(exc).__name__+': '+str(exc));raise
+    return state
 
 
 def main():
@@ -184,22 +334,26 @@ def main():
     args=parser.parse_args();project=args.project.resolve()
     if not args.execute:
         path=project/'postprocessing-status.json';print(path.read_text() if path.exists() else '{"status":"not started"}');return
-    source_hash=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    if args.watch:
-        save_json(project/'postprocessing-status.json',{'status':'waiting_for_pipeline','pid':os.getpid(),'main_run_id':MAIN,'updated_utc':datetime.now(timezone.utc).isoformat()})
-        deadline=time.monotonic()+36*3600
-        while True:
-            path=project/'pipeline-status.json';state=json.loads(path.read_text()) if path.exists() else {}
-            if state.get('status')=='complete':break
-            if state.get('status')=='failed':
-                save_json(project/'postprocessing-status.json',{'status':'stopped_pipeline_failed','main_run_id':MAIN,'updated_utc':datetime.now(timezone.utc).isoformat()})
-                raise RuntimeError('Timing/grading pipeline failed; finalization stopped')
-            if time.monotonic()>deadline:
-                save_json(project/'postprocessing-status.json',{'status':'stopped_timeout','main_run_id':MAIN,'updated_utc':datetime.now(timezone.utc).isoformat()})
-                raise TimeoutError('Pipeline completion deadline')
-            time.sleep(30)
-    if hashlib.sha256(Path(__file__).read_bytes()).hexdigest()!=source_hash:raise RuntimeError('Finalizer source changed while waiting; restart explicitly')
-    with exclusive_lock(project/'finalization.lock'):print(json.dumps(finish(project,args.publish),indent=2))
+    source_hash=digest_file(Path(__file__));queued_commit=command(['git','rev-parse','HEAD'],SOURCE)
+    with exclusive_lock(project/'finalization.lock'):
+        if args.watch:
+            status_path=project/'postprocessing-status.json'
+            saved=json.loads(status_path.read_text()) if status_path.exists() else {}
+            checkpoint(status_path,saved,status='waiting_for_pipeline',pid=os.getpid(),main_run_id=MAIN)
+            deadline=time.monotonic()+36*3600
+            while True:
+                path=project/'pipeline-status.json';state=json.loads(path.read_text()) if path.exists() else {}
+                if state.get('status')=='complete':break
+                if state.get('status')=='failed':
+                    checkpoint(status_path,saved,status='stopped_pipeline_failed')
+                    raise RuntimeError('Timing/grading pipeline failed; finalization stopped')
+                if time.monotonic()>deadline:
+                    checkpoint(status_path,saved,status='stopped_timeout')
+                    raise TimeoutError('Pipeline completion deadline')
+                time.sleep(30)
+        if digest_file(Path(__file__))!=source_hash or command(['git','rev-parse','HEAD'],SOURCE)!=queued_commit:
+            raise RuntimeError('Finalizer source changed while waiting; restart explicitly')
+        print(json.dumps(finish(project,args.publish),indent=2))
 
 
 if __name__=='__main__':main()

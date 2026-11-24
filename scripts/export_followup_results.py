@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from qwen_bench.host import verified_restoration
 from qwen_bench.judge import MODEL as JUDGE_MODEL
 from qwen_bench.judge import RUBRIC, SCHEMA, prepare_item
+from qwen_bench.mtp_validation import mtp_log_evidence
 from qwen_bench.report import load_trials
 from qwen_bench.workloads import digest, objective_score
 
@@ -165,14 +166,24 @@ def cache_measurements(trial, stage, requests, label):
 
 def memory_summary(path):
     if not path.is_file():
-        return None
-    data = read_json(path)
-    samples = [data["before"], *data["samples"], data["after"]]
+        raise ValueError(f"Missing host telemetry: {path.parent.name}")
+    try:
+        data = read_json(path)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid host telemetry JSON: {path.parent.name}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("samples"), list):
+        raise ValueError(f"Invalid host telemetry samples: {path.parent.name}")
+    samples = [data.get("before"), *data["samples"], data.get("after")]
+    if any(not isinstance(sample, dict) for sample in samples):
+        raise ValueError(f"Invalid host telemetry sample: {path.parent.name}")
     swap, compressor, wired, swap_in, swap_out = [], [], [], [], []
     for sample in samples:
-        match = re.search(r"\bused\s*=\s*([0-9.]+)([KMGTP])\b", sample.get("swap", ""))
+        swap_usage = sample.get("swap")
+        match = re.search(r"\bused\s*=\s*(\d+(?:\.\d+)?)([KMGTP])\b", swap_usage) if isinstance(swap_usage, str) else None
         swap.append(round(float(match[1]) * 1024 ** ("KMGTP".index(match[2]) + 1)) if match else None)
-        vm = sample.get("vm_stat", "")
+        vm = sample.get("vm_stat")
+        if not isinstance(vm, str):
+            vm = ""
         page_size = re.search(r"\bpage size of (\d+) bytes\b", vm)
         for line, values in (("Swapins", swap_in), ("Swapouts", swap_out)):
             pages = re.search(rf"^{line}:\s*(\d+)\.?\s*$", vm, re.M)
@@ -193,6 +204,107 @@ def memory_summary(path):
         "swap_in_pages_delta": delta(swap_in), "swap_out_pages_delta": delta(swap_out),
         "sampled_compressor_peak_bytes": peak(compressor), "sampled_wired_peak_bytes": peak(wired),
     }
+
+
+MTPLX_CORE_COUNTERS = ("drafted_tokens", "accepted_drafts", "rejected_drafts", "verify_calls", "mtp_depth")
+MTPLX_CONTEXT_COPY_COUNTERS = (
+    "context_copy_probes", "context_copy_rounds", "context_copy_drafted_tokens", "context_copy_accepted_blocks",
+    "context_copy_accepted_tokens", "context_copy_suspensions", "context_copy_capacity_growths",
+)
+
+
+def mtplx_speculation(path, label):
+    status, latest = "metrics_file_missing", {}
+    if path.is_file():
+        try:
+            data = read_json(path)
+        except json.JSONDecodeError:
+            status = "invalid_metrics_json"
+        else:
+            raw_latest = data.get("latest") if isinstance(data, dict) else None
+            status = "latest_counters_incomplete" if isinstance(raw_latest, dict) else "latest_metrics_missing"
+            latest = raw_latest if isinstance(raw_latest, dict) else {}
+    counters = {key: latest[key] if count(latest.get(key)) else None
+                for key in (*MTPLX_CORE_COUNTERS, *MTPLX_CONTEXT_COPY_COUNTERS)}
+    depth_counts = {}
+    for key in ("accepted_by_depth", "drafted_by_depth"):
+        values = latest.get(key)
+        depth_counts[key] = values if isinstance(values, list) and all(count(n) for n in values) else None
+    mode, context_copy_active = latest.get("generation_mode"), latest.get("context_copy_active")
+    available = all(counters[key] is not None for key in MTPLX_CORE_COUNTERS)
+    return {
+        "source": "mtplx_metrics_latest", "scope": "last_request_at_trial_end",
+        "requested_decoder": "mtp" if label == "mtplx-mtp" else "ar",
+        "available": available, "status": "observed" if available else status,
+        "generation_mode": mode if mode in ("ar", "mtp") else None,
+        "context_copy_active": context_copy_active if type(context_copy_active) is bool else None,
+        **counters, **depth_counts,
+    }
+
+
+def omlx_speculation(text, requested):
+    evidence = mtp_log_evidence(text or "")
+    segments = evidence["segments"]
+    lines = (text or "").splitlines()
+    segment_lines = [lines[segment["line"] - 1] for segment in segments]
+    emits = [int(m[1]) for line in segment_lines
+             if (m := re.search(r"\bemits\[init=\d+,draft=(\d+),bonus=\d+,verify=\d+\]", line))]
+    copy = [tuple(map(int, m.groups())) for line in segment_lines
+            if (m := re.search(r"\bcopy=(\d+)/(\d+)\b", line))]
+    trace = [cycle for cycle in evidence["multirow_verify_observations"] if cycle["rows"] > 1]
+    activations = len(evidence["multirow_activations"])
+    parks = len(evidence["parked_at_lines"])
+    available = bool(segments or trace or activations or parks)
+    return {
+        "source": "omlx_info_log_excerpt", "scope": "observed_segments_in_trial_log_excerpt",
+        "requested_decoder": "mtp" if requested else "ar", "mtp_requested": requested,
+        "available": available, "status": log_status(text, available),
+        "observed_segments": len(segments) if text is not None else None,
+        "observed_request_uids": len({s["uid"] for s in segments}) if text is not None else None,
+        "head_accepted": sum(s["accepted"] for s in segments) if segments else None,
+        "head_examined_positions": sum(s["examined_draft_positions"] for s in segments) if segments else None,
+        "draft_emits": sum(emits) if emits else None, "draft_emit_segments": len(emits) if text is not None else None,
+        "context_copy_accepted": sum(a for a, _ in copy) if copy else None,
+        "context_copy_drafted": sum(d for _, d in copy) if copy else None,
+        "context_copy_segments": len(copy) if text is not None else None,
+        "batch_activation_messages": activations if text is not None else None,
+        "batch_parking_messages": parks if text is not None else None,
+        "observed_multirow_verify_cycles": len(trace) if text is not None else None,
+        "multirow_verify_trace_observed": bool(trace) if text is not None else None,
+        "multirow_head_acceptance_observed": evidence["multirow_acceptance_observed"] if text is not None else None,
+    }
+
+
+def log_status(text, available):
+    if text is None:
+        return "log_excerpt_missing"
+    return "observed" if available else "no_matching_log_entries"
+
+
+def ollama_speculation(text):
+    stats = re.findall(r"\bspeculative decode stats\b[^\n]*?\bdrafted=(\d+)\s+accepted=(\d+)", text or "")
+    return {
+        "source": "ollama_info_log_excerpt", "scope": "observed_request_summaries_in_trial_log_excerpt",
+        "requested_decoder": "default_speculation",
+        "available": bool(stats), "status": log_status(text, bool(stats)),
+        "observed_request_summaries": len(stats) if text is not None else None,
+        "drafted_tokens": sum(int(d) for d, _ in stats) if stats else None,
+        "accepted_tokens": sum(int(a) for _, a in stats) if stats else None,
+    }
+
+
+def speculation_summary(directory, endpoint):
+    label = endpoint["label"]
+    if label.startswith("mtplx"):
+        return mtplx_speculation(directory / "metrics.json", label)
+    excerpt = directory / "server-log-excerpt.txt"
+    text = excerpt.read_text(errors="replace") if excerpt.is_file() else None
+    if label == "ollama-ar":
+        return ollama_speculation(text)
+    requested = endpoint.get("mtp_requested")
+    if requested is not (label == "omlx-mtp-native"):
+        raise ValueError(f"oMLX MTP setting does not match the verified trial endpoint: {directory.name}")
+    return omlx_speculation(text, requested)
 
 
 def measurements(root, stage):
@@ -248,6 +360,7 @@ def measurements(root, stage):
             "primary_same_payload": stage == "main" and label != "ollama-ar" and cache == "cold",
             "truncated_requests": sum(r["truncated"] for r in public_requests), "requests": public_requests,
             "telemetry": memory_summary(root / condition / "host-telemetry.json"),
+            "speculation": speculation_summary(root / condition, endpoint),
         })
     if any(len(values) != 1 for values in payloads.values()):
         raise ValueError("Cold same-payload audit differs across configurations")
@@ -489,28 +602,20 @@ def diagnostic_summary(root, pinned):
 
 
 def integration_summary(path):
-    raw = read_json(path)
-    status = raw.get("status")
-    if (raw.get("schema_version") != 1 or status not in ("complete", "failed")
-            or raw.get("target_configuration") != "production-mtplx-restored"
-            or raw.get("concurrent_clients") != 2 or raw.get("restricted_to_file_read") is not True
-            or raw.get("timing_comparison_eligible") is not False):
-        raise ValueError("Unexpected actual-agent integration summary")
-    clients = []
-    for client in raw["clients"]:
-        profile = client.get("profile")
-        if profile not in PROFILES[1:]:
-            raise ValueError("Unexpected actual-agent profile")
-        clients.append({"profile": profile, **public_numbers(client, (
+    """Offline copies require the completed pipeline status and private receipts under project/runs."""
+    from scripts.check_agent_integration import verify_saved_integration
+
+    path = Path(path).absolute()
+    raw = verify_saved_integration(path.parent.parent.parent, path)
+    status = raw["status"]
+    hashes_unchanged = raw["configuration_hashes_unchanged"]
+    clients = [
+        {"profile": client["profile"], **public_numbers(client, (
             "success", "returncode", "exact_final_value", "end_to_end_s", "llm_requests", "tool_result_requests",
             "tool_result_contains_fixture", "first_request_contained_fixture", "timed_out", "rejected_toolsets",
-        ))})
-    profiles = {client["profile"] for client in clients}
-    hashes_unchanged = raw.get("configuration_hashes_unchanged") is True
-    if len(profiles) != len(clients) or (status == "complete" and (
-            profiles != set(PROFILES[1:]) or not hashes_unchanged
-            or any(c["success"] is not True for c in clients))):
-        raise ValueError("Inconsistent actual-agent integration coverage")
+        ))}
+        for client in raw["clients"]
+    ]
     return {
         "schema_version": 1, "status": status, "target_configuration": "production-mtplx-restored",
         "concurrent_clients": 2, "restricted_to_file_read": True, "timing_comparison_eligible": False,

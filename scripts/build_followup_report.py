@@ -57,6 +57,82 @@ def figures(output,cold,warm):
         write_once(output/name,buffer.getvalue())
 
 
+def speculation_section(cold, warm):
+    groups = defaultdict(list)
+    for phase, source in (("Cold", cold), ("Warm chat", warm)):
+        for trial in source:
+            groups[(phase, trial["configuration"], trial["concurrency"])].append(trial)
+
+    def total(records, field):
+        values = [r[field] for r in records if r.get(field) is not None]
+        return sum(values) if values else None
+
+    def pair(left, right):
+        return f"{left}/{right}" if left is not None and right is not None else "—"
+
+    def row(*cells):
+        return "| " + " | ".join(map(str, cells)) + " |"
+
+    lines = [
+        "## Speculative decoding during measured workloads", "",
+        "These tables cover the fixed 16-request cold and warm workloads. The snapshot retains each trial’s counters, availability and collection scope for the other measured workloads. A dash marks an unavailable count.", "",
+        "### oMLX INFO log excerpts", "",
+        "| Phase | Configuration | Clients | Excerpts/trials | Segments | Server IDs observed/requests | Head accepted/examined | Draft emits | Copy accepted/drafted | Batch activated/parked | Multirow verify traces |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for (phase, configuration, c), trials in groups.items():
+        if not configuration.startswith("omlx"):
+            continue
+        records = [t["speculation"] for t in trials]
+        observed = sum(r.get("observed_segments") is not None for r in records)
+        requested = sum(t["requested_requests"] for t in trials)
+        lines.append(row(
+            phase, LABELS[configuration], c, pair(observed, len(trials)),
+            fmt(total(records, "observed_segments"), 0), pair(total(records, "observed_request_uids"), requested),
+            pair(total(records, "head_accepted"), total(records, "head_examined_positions")),
+            fmt(total(records, "draft_emits"), 0),
+            pair(total(records, "context_copy_accepted"), total(records, "context_copy_drafted")),
+            pair(total(records, "batch_activation_messages"), total(records, "batch_parking_messages")),
+            fmt(total(records, "observed_multirow_verify_cycles"), 0),
+        ))
+    lines += [
+        "",
+        "Logger timing can leave gaps at trial boundaries. An excerpt can contain several segments for one server request ID. The table counts IDs within each excerpt without linking them to individual client requests. Learned-head acceptance uses examined positions as its denominator. Draft emits can include context copy, whose counters appear separately when logged. oMLX AR has MTP disabled. Activation and parking count log messages. The separate DEBUG diagnostic provides per-cycle evidence of multirow head acceptance. INFO can omit these traces, so their absence leaves batch execution unresolved.", "",
+        "### MTPLX latest metrics at trial end", "",
+        "| Phase | Configuration | Clients | Latest counters available/trials | Median head accepted | Median head drafted | Median rejections | Median verify calls | Observed depths |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for (phase, configuration, c), trials in groups.items():
+        if not configuration.startswith("mtplx"):
+            continue
+        records = [t["speculation"] for t in trials if t["speculation"]["available"]]
+        fields = ("accepted_drafts", "drafted_tokens", "rejected_drafts", "verify_calls")
+        depths = ", ".join(str(n) for n in sorted({r["mtp_depth"] for r in records})) or "—"
+        lines.append(row(phase, LABELS[configuration], c, pair(len(records), len(trials)),
+                         *(fmt(med([r[field] for r in records]), 1) for field in fields), depths))
+    lines += [
+        "",
+        "Each metrics snapshot describes the last completed request visible at trial end. Medians summarize those per-trial samples. Requests outside the latest snapshot are outside this sample. Per-depth and context-copy counters are available in the snapshot when the server reported them.", "",
+        "### Ollama default speculative decoder", "",
+        "| Phase | Clients | Excerpts with summaries/trials | Logged summaries/requests | Native accepted/drafted |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for (phase, configuration, c), trials in groups.items():
+        if configuration != "ollama-ar":
+            continue
+        records = [t["speculation"] for t in trials]
+        observed = sum(r["available"] for r in records)
+        requested = sum(t["requested_requests"] for t in trials)
+        lines.append(row(phase, c, pair(observed, len(trials)),
+                         pair(total(records, "observed_request_summaries"), requested),
+                         pair(total(records, "accepted_tokens"), total(records, "drafted_tokens"))))
+    lines += [
+        "",
+        "Counts use Ollama’s native request-summary definitions and installed NVFP4/MXFP8 weights. The other engines use separate counters and denominators.", "",
+    ]
+    return lines
+
+
 def build(output):
     data=read(output/'measurements.json');trials=data['trials']
     provenance=read(output/'provenance.json');quality=read(output/'quality.json');judge=read(output/'judge-summary.json')
@@ -126,6 +202,7 @@ def build(output):
         lines.append(f'| {LABELS[row["configuration"]]} | {row["concurrency"]} | {row["profile"]} | {row["objective_passed"]}/{row["objective_applicable"]} | {row["judge_scored"]}/{row["judge_eligible"]} | {fmt(row["mean_correctness"])} |')
     lines+=['',f'Judge `{judge["model"]}` completed {judge["complete"]}/{judge["unique_answers"]} unique judgments, cost estimate ${judge["actual_cost_usd"]:.4f}; {judge["quarantined_answers"]} candidate answers were withheld by the privacy screen. Identical synthetic task/answer judgments are reused. Claude sees screened task/reference/answer only; engine identity and private agent envelopes are excluded. Its rubric inspects generated code without executing it.','',
             'The small suite supports these observed checks and scores. C4 repeats eight matched quality requests per configuration in fresh engines, with identical prompt bytes to C1. Exact answer agreement is separate from correctness. Numeric agreement tables are in `quality.json`.','']
+    lines+=speculation_section(cold,warm)
     diagnostic=output/'norm-diagnostic.json'
     if diagnostic.exists():
         d=read(diagnostic);lines+=['## MTP norm-convention diagnostic','',
