@@ -1,0 +1,11 @@
+{
+  "unique_answers": 71,
+  "complete": 71,
+  "quarantined_answers": 2,
+  "actual_cost_usd": 0.243276,
+  "reserved_ceiling_usd": 0.609534,
+  "errors": 0,
+  "model": "claude-sonnet-5-5",
+  "candidate_answers": 100,
+  "scored_answers": 98
+}

@@ -5,3 +5,5 @@
 - [Incomplete four-engine run](2026-11-22-incomplete-four-engine/README.md): diagnostic partial data; original repetition/evaluation plan unfinished.
 
 Numeric snapshots exclude private prompts, model answers, raw events, credentials and local paths. The complete records remain in the ignored local archive. Conditions are labelled by cache state and configuration; do not combine diagnostic or warm-cache data with the primary cold-prefix measurements.
+
+- [Final five-configuration comparison](2026-11-24-final-comparison/README.md): post-template isolation, native oMLX AR/MTP, serial MTPLX AR/MTP, installed Ollama default speculation, and answer evaluation.

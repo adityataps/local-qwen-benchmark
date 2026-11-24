@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "run_id": "20261124-omlx-mtp-norm-diagnostic",
+  "restoration_verified": true,
+  "conditions": [
+    {
+      "mode": "ar",
+      "concurrency": 1,
+      "requested": 8,
+      "successful": 8,
+      "objective_total": 6,
+      "objective_passed": 6,
+      "drafted": 0,
+      "accepted": 0,
+      "draft_emits": 0,
+      "makespan_s": 16.34144866699353,
+      "aggregate_tok_s": 37.02242147123587,
+      "multirow_acceptance_observed": false,
+      "multirow_verification_cycles": 0
+    },
+    {
+      "mode": "ar",
+      "concurrency": 2,
+      "requested": 8,
+      "successful": 8,
+      "objective_total": 6,
+      "objective_passed": 6,
+      "drafted": 0,
+      "accepted": 0,
+      "draft_emits": 0,
+      "makespan_s": 12.307313832920045,
+      "aggregate_tok_s": 49.15776165402757,
+      "multirow_acceptance_observed": false,
+      "multirow_verification_cycles": 0
+    },
+    {
+      "mode": "ar",
+      "concurrency": 4,
+      "requested": 8,
+      "successful": 8,
+      "objective_total": 6,
+      "objective_passed": 6,
+      "drafted": 0,
+      "accepted": 0,
+      "draft_emits": 0,
+      "makespan_s": 10.383310083067045,
+      "aggregate_tok_s": 57.3998075018436,
+      "multirow_acceptance_observed": false,
+      "multirow_verification_cycles": 0
+    },
+    {
+      "mode": "mtp",
+      "concurrency": 1,
+      "requested": 8,
+      "successful": 8,
+      "objective_total": 6,
+      "objective_passed": 6,
+      "drafted": 432,
+      "accepted": 319,
+      "draft_emits": 319,
+      "makespan_s": 12.416210416937247,
+      "aggregate_tok_s": 48.72662267181822,
+      "multirow_acceptance_observed": false,
+      "multirow_verification_cycles": 0
+    },
+    {
+      "mode": "mtp",
+      "concurrency": 2,
+      "requested": 8,
+      "successful": 8,
+      "objective_total": 6,
+      "objective_passed": 6,
+      "drafted": 391,
+      "accepted": 278,
+      "draft_emits": 278,
+      "makespan_s": 11.358770499937236,
+      "aggregate_tok_s": 53.2628069211666,
+      "multirow_acceptance_observed": true,
+      "multirow_verification_cycles": 115
+    },
+    {
+      "mode": "mtp",
+      "concurrency": 4,
+      "requested": 8,
+      "successful": 8,
+      "objective_total": 6,
+      "objective_passed": 6,
+      "drafted": 370,
+      "accepted": 268,
+      "draft_emits": 268,
+      "makespan_s": 10.100590833928436,
+      "aggregate_tok_s": 59.00644920671407,
+      "multirow_acceptance_observed": true,
+      "multirow_verification_cycles": 104
+    }
+  ],
+  "exact_agreement": {
+    "1": {
+      "matching": 8,
+      "total": 8
+    },
+    "2": {
+      "matching": 6,
+      "total": 8
+    },
+    "4": {
+      "matching": 6,
+      "total": 8
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 Measurements of local Qwen serving on a 128 GiB M4 Max Mac Studio, using captured Hermes and OpenClaw prompt envelopes. The harness measures first-token latency, decoding speed, request throughput, cache reuse and answer quality.
 
-**Completed:** the oMLX native-kernel comparison and an isolated MTP metadata-repair smoke test. **Still open:** the complete Ollama/oMLX/MTPLX comparison, Ollama cold-cache isolation, and productive MTP decoding in oMLX.
+**Completed:** the [five-configuration matched comparison](results/2026-11-24-final-comparison/README.md), cold/cache-enabled replay, answer evaluation, and a productive MTP norm-convention diagnostic. Historical studies and the restricted actual-agent integration outcome remain separately labelled.
 
 ## Findings
 
