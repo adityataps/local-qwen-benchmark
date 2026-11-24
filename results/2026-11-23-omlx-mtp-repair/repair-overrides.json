@@ -1,0 +1,109 @@
+{
+  "source_config_sha256": "063bd8ab34b3b4b4561531533af49fd03c2e7bccbcb32caff1293dd6ffb14236",
+  "mtp_header_sha256": "8e672f163e3c288f0c8cd968799ef15f16dc3ce822dc572693bf870b64079b91",
+  "repaired_config_sha256": "9cedb5000b318edb9e09d7baead801d5910117a4765f643e71c40d30225db380",
+  "inferred_modules": {
+    "mtp.layers.0.mlp.gate": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert.down_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert.gate_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert.up_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert_gate": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.switch_mlp.down_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.switch_mlp.gate_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.switch_mlp.up_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    },
+    "mtp.layers.0.self_attn.indexer.index_qk_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.self_attn.k_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    },
+    "mtp.layers.0.self_attn.o_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    },
+    "mtp.layers.0.self_attn.q_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    },
+    "mtp.layers.0.self_attn.v_proj": {
+      "bits": 4,
+      "group_size": 32,
+      "mode": "affine"
+    }
+  },
+  "overrides": {
+    "mtp.layers.0.mlp.gate": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert.down_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert.gate_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert.up_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.mlp.shared_expert_gate": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    },
+    "mtp.layers.0.self_attn.indexer.index_qk_proj": {
+      "bits": 8,
+      "group_size": 64,
+      "mode": "affine"
+    }
+  },
+  "checkpoint": {
+    "repo": "Youssofal/Qwen3.8-Flash-Next-MTPLX-Optimized-Speed",
+    "revision": "34ae535f2c817737a9c73c364fd6f20629f9a8f7",
+    "omlx_source_commit": "ade9f20a43a8aa8d9191f6c6f130a98154306405"
+  }
+}

@@ -19,3 +19,17 @@ validation*.log
 validation.lock
 VALIDATION_REPORT.md
 MTP_STATUS.md
+
+# Local archives, linked runtime inputs and credentials never belong in Git.
+/local/
+/.venv
+/private
+/runs
+.env*
+*.log
+*.safetensors
+*.gguf
+*.metallib
+*.dylib
+.idea/
+.DS_Store

@@ -1,0 +1,129 @@
+{
+  "run_id": "20261123-main-v2",
+  "status": "incomplete_diagnostic",
+  "validated_conditions": [
+    {
+      "condition": "throughput-r0-mtplx-ar-c1",
+      "configuration": "mtplx-ar",
+      "cache_state": "cold",
+      "concurrency": 1,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 635.864756291965,
+      "aggregate_tok_s": 12.883242731947458,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-mtplx-ar-c2",
+      "configuration": "mtplx-ar",
+      "cache_state": "cold",
+      "concurrency": 2,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 635.6774691250175,
+      "aggregate_tok_s": 12.88703847137438,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-mtplx-ar-c4",
+      "configuration": "mtplx-ar",
+      "cache_state": "cold",
+      "concurrency": 4,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 636.5545962919714,
+      "aggregate_tok_s": 12.869281044736244,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-mtplx-mtp-c1",
+      "configuration": "mtplx-mtp",
+      "cache_state": "cold",
+      "concurrency": 1,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 579.2057662919397,
+      "aggregate_tok_s": 14.143505601549812,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-mtplx-mtp-c2",
+      "configuration": "mtplx-mtp",
+      "cache_state": "cold",
+      "concurrency": 2,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 579.3674131250009,
+      "aggregate_tok_s": 14.139559482322046,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-mtplx-mtp-c4",
+      "configuration": "mtplx-mtp",
+      "cache_state": "cold",
+      "concurrency": 4,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 581.2146031670272,
+      "aggregate_tok_s": 14.094621771996005,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-omlx-ar-c1",
+      "configuration": "omlx-ar",
+      "cache_state": "cold",
+      "concurrency": 1,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 718.6643259589327,
+      "aggregate_tok_s": 11.39892395391854,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-omlx-ar-c2",
+      "configuration": "omlx-ar",
+      "cache_state": "cold",
+      "concurrency": 2,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 794.0220319579821,
+      "aggregate_tok_s": 10.317094073321007,
+      "output_tokens": 8192
+    },
+    {
+      "condition": "throughput-r0-omlx-ar-c4",
+      "configuration": "omlx-ar",
+      "cache_state": "cold",
+      "concurrency": 4,
+      "requested_requests": 16,
+      "successful_requests": 16,
+      "makespan_s": 791.1355644579744,
+      "aggregate_tok_s": 10.354736113541467,
+      "output_tokens": 8192
+    }
+  ],
+  "excluded_conditions": [
+    {
+      "condition": "throughput-r0-ollama-ar-c4",
+      "reason": "not validated; cold-prefix cache guard failed",
+      "cached_tokens": [
+        0,
+        2,
+        31,
+        8191,
+        8191,
+        31,
+        8365,
+        3343,
+        8191,
+        31,
+        8364,
+        3342,
+        8364,
+        3342,
+        8365,
+        3343
+      ]
+    }
+  ]
+}

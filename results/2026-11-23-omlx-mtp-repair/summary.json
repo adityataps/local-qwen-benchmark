@@ -1,0 +1,100 @@
+{
+  "run_id": "20261123T204026Z-mtp-repair",
+  "validation_source_commit": "f3e32003843b5195fb0f5b64f23b0209fc81c790",
+  "scope": "short synthetic compatibility smoke test; useful speculative acceleration not established",
+  "conditions": [
+    {
+      "mode": "ar",
+      "concurrency": 1,
+      "successful": 8,
+      "requested": 8,
+      "objective_passed": 6,
+      "objective_total": 6,
+      "drafted": 0,
+      "accepted": 0,
+      "makespan_s": 10.364870749996044,
+      "aggregate_tok_s": 32.80311044883312,
+      "mtp_counters_observed": false
+    },
+    {
+      "mode": "ar",
+      "concurrency": 2,
+      "successful": 8,
+      "requested": 8,
+      "objective_passed": 6,
+      "objective_total": 6,
+      "drafted": 0,
+      "accepted": 0,
+      "makespan_s": 7.6549477078951895,
+      "aggregate_tok_s": 42.06429779629904,
+      "mtp_counters_observed": false
+    },
+    {
+      "mode": "ar",
+      "concurrency": 4,
+      "successful": 8,
+      "requested": 8,
+      "objective_passed": 6,
+      "objective_total": 6,
+      "drafted": 0,
+      "accepted": 0,
+      "makespan_s": 6.663142082979903,
+      "aggregate_tok_s": 49.676263222045776,
+      "mtp_counters_observed": false
+    },
+    {
+      "mode": "mtp",
+      "concurrency": 1,
+      "successful": 8,
+      "requested": 8,
+      "objective_passed": 6,
+      "objective_total": 6,
+      "drafted": 69,
+      "accepted": 0,
+      "makespan_s": 10.870126583962701,
+      "aggregate_tok_s": 31.278384605163733,
+      "mtp_counters_observed": true
+    },
+    {
+      "mode": "mtp",
+      "concurrency": 2,
+      "successful": 8,
+      "requested": 8,
+      "objective_passed": 6,
+      "objective_total": 6,
+      "drafted": 36,
+      "accepted": 0,
+      "makespan_s": 9.984796083997935,
+      "aggregate_tok_s": 32.249031156084506,
+      "mtp_counters_observed": true
+    },
+    {
+      "mode": "mtp",
+      "concurrency": 4,
+      "successful": 8,
+      "requested": 8,
+      "objective_passed": 6,
+      "objective_total": 6,
+      "drafted": 23,
+      "accepted": 0,
+      "makespan_s": 7.563733209040947,
+      "aggregate_tok_s": 43.76145890555142,
+      "mtp_counters_observed": true
+    }
+  ],
+  "exact_agreement": {
+    "1": {
+      "matching": 8,
+      "total": 8
+    },
+    "2": {
+      "matching": 7,
+      "total": 8
+    },
+    "4": {
+      "matching": 6,
+      "total": 8
+    }
+  },
+  "restoration_verified": true
+}

@@ -1,0 +1,9 @@
+{
+  "model": "claude-sonnet-5-5",
+  "complete": 39,
+  "unique_answers": 39,
+  "quarantined_answers": 0,
+  "actual_cost_usd": 0.134086,
+  "reserved_ceiling_usd": 0.332894,
+  "errors": 0
+}
