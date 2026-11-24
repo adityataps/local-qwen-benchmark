@@ -37,7 +37,7 @@ The `warm` stage is a separate, single-repetition secondary chat comparison. It 
 
 `STATUS.md` is refreshed by a temporary MacBook mirror process every minute. The mirror copies completed artifacts and exits after the pipeline completes or fails. The active run IDs are in `pipeline-status.json`; diagnostic/aborted runs stay separate. Hermes services are discovered in both GUI and user launchd domains and restored to their original domain.
 
-On successful completion, the local mirror appends the numeric report to the existing Obsidian research draft, preserves its draft status and existing text, saves a private backup, and avoids duplicate sections for the same run. The Studio job continues independently if the MacBook sleeps; local mirroring catches up when it resumes.
+On successful completion, the local mirror appends the numeric report to `Personal/Blog/Two Agents, One Qwen - Batching vs MTP on a Mac Studio/Qwen benchmark - Experiment results.md` in the Obsidian vault. Each blog post has its own folder; the draft links to supporting research, results and remaining-test notes. The exporter preserves the results note's metadata and existing text, saves a private backup, and avoids duplicate sections for the same run. The Studio job continues independently if the MacBook sleeps; local mirroring catches up when it resumes.
 
 ## Recovery
 
@@ -62,6 +62,6 @@ Receipts include restoration errors and changed config hashes. `restored: true` 
 - Performance tasks intentionally use a 512-token cap and often finish by truncation. Quality tasks have separate output budgets, and truncation remains visible.
 - Existing swap allocation is recorded. New swap-outs, compression, thermal state and process RSS are recorded per trial; an allocated swap file alone does not establish active benchmark swapping.
 
-Private prompt captures and raw replay requests are git-ignored. Review/redact artifacts before using them in a public blog post. No remote repository or publication is configured.
+Private prompt captures and raw replay requests are git-ignored. Review/redact artifacts before using them in a public blog post. The canonical repository is private at https://github.com/adityataps/local-qwen-benchmark; the blog remains an unpublished Obsidian draft.
 
 Run regression tests with `python3 -m unittest discover -s tests -v`.
