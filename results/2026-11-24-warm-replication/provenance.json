@@ -1,0 +1,172 @@
+{
+  "run_ids": [
+    "20261124-final-warm",
+    "20261124-warm-repeat-1",
+    "20261124-warm-repeat-2"
+  ],
+  "date": "2026-11-24",
+  "configuration_scope": [
+    "omlx-ar-native",
+    "omlx-mtp-native",
+    "mtplx-ar",
+    "mtplx-mtp",
+    "ollama-ar"
+  ],
+  "protocols": {
+    "warm": "native-warm-chat"
+  },
+  "hardware": {
+    "chip": "Apple M4 Max",
+    "cpu_cores": 16,
+    "unified_memory_gib": 128,
+    "os": "macOS 27.2.1"
+  },
+  "harness_python": "3.13.18",
+  "installed_engines": {
+    "omlx": {
+      "mlx": "0.32.4",
+      "mlx-lm": "0.32.3.dev8+g0d4d3d04f",
+      "omlx": "0.8.2"
+    },
+    "omlx-native": {
+      "mlx": "0.32.4",
+      "mlx-lm": "0.32.3.dev8+g0d4d3d04f",
+      "omlx": "0.8.2"
+    },
+    "mtplx": {
+      "mlx": "0.32.2",
+      "mlx-lm": "0.31.3",
+      "mtplx": "2.12.3"
+    },
+    "ollama": {
+      "version": [
+        "0.40.16"
+      ]
+    }
+  },
+  "native_kernel_availability": {
+    "omlx": {
+      "attention": false,
+      "lowbit": false,
+      "oqh": false,
+      "quant_matmul": false,
+      "sparse_index": false
+    },
+    "omlx-native": {
+      "attention": true,
+      "lowbit": true,
+      "oqh": true,
+      "quant_matmul": true,
+      "sparse_index": true
+    }
+  },
+  "native_binary_sha256": {
+    "attention/_ext.cpython-313-darwin.so": "3e9f27f08ae1208298e4985b8ee84a6084f10f11f0056196863677aa7ec21dd7",
+    "attention/omlx_attention_kernels.metallib": "dfdf305fe7739d893552b7b6fab20e69ffcf19d19403d5a5f9d1c08d9e238c90",
+    "lowbit/_ext.cpython-313-darwin.so": "c641a897b689b35b3add155db322a6c3ea6dc866f52395ea769736d23333be05",
+    "lowbit/omlx_lowbit_kernels.metallib": "d9e14606bdd09f726e58425164b05d9f2dc982fbac036bce9fe9fd8819557ba5",
+    "oqh/_ext.cpython-313-darwin.so": "a2fa0a5d694b870c2a62c646296a3dc060fc680d9e214877b1581e49b3a3c8a6",
+    "oqh/omlx_oqh_kernels.metallib": "048d72d5c2dc04ca2a73231c417527704e15de8bcd71880a4413a130e6e4c236",
+    "quant_matmul/_ext.cpython-313-darwin.so": "3e2cdf204ed9124118008be638f546bbf29eeb73f9166621548b4dcaf52a953c",
+    "quant_matmul/omlx_quant_matmul_kernels.metallib": "60c7e16a706dfb82cd2fb3059e15598aeecdc94679a68422a31c62c8c164a3fa",
+    "quant_matmul/omlx_quant_matmul_kernels_nax.metallib": "07ac961b461413abb9ab88b975de7d98df445f760e8ef4bcc974e7be52f46f4f",
+    "sparse_index/_ext.cpython-313-darwin.so": "00580755d8f5aa9afc4a49d890dfd0fdb2d1c5233e8557ae000e07f5df5dd07b",
+    "sparse_index/omlx_sparse_index_kernels.metallib": "1dcaad38a3bd122269b9072ddbe5a90a69f3c11461dac3e4a4afeabb61e7a56c"
+  },
+  "checkpoint": {
+    "repo": "Youssofal/Qwen3.8-Flash-Next-MTPLX-Optimized-Speed",
+    "revision": "34ae535f2c817737a9c73c364fd6f20629f9a8f7",
+    "omlx_source_commit": "ade9f20a43a8aa8d9191f6c6f130a98154306405"
+  },
+  "model_metadata_sha256": {
+    "original": {
+      "config.json": "d3bd655e04d168abcad782f757808eaa1baed0e1991a6676764f928fe8384493",
+      "tokenizer_config.json": "30070b2254a56abe84a5ea147d0b8181a1b155602d1551ddeb18464d472c957a",
+      "model.safetensors.index.json": "27aec9e04493c4dbdf3990ba9963dc3fa64f0236eabd4bfa5fa44bf8109bd2fa"
+    },
+    "omlx_compat": {
+      "config.json": "9979600a220db8d2562755c0c5bf76c1567d18e53a762fdbc1a574d20d588341",
+      "tokenizer_config.json": "30070b2254a56abe84a5ea147d0b8181a1b155602d1551ddeb18464d472c957a",
+      "model.safetensors.index.json": "da85a80dbd335c7992c79a4fae0c5ead1e90e4c69d74ba9645b5a202cfb800a0"
+    }
+  },
+  "ollama_model_package": {
+    "model_manifest_sha256": "70122a15bb72ef03841c085e4d3d440645fb1b5a3c93ccf28d507b3ff20ad68a",
+    "config_digest": "sha256:96ecf90f1d082179ed781053b7a425b8fd5b8e81af7d40a12af0d7ffe01931bd",
+    "layers": 1670
+  },
+  "native_model_config_sha256": "4f763eca7b915755c0b71f80084cacdb3290d369669247ff40ee8d87bf1f0f08",
+  "mtp_norm_overlay": {
+    "patched_source_sha256": "9e56536b6b06896bd480234b1456e1bf9e09f385167d0e6718b2da26930c70b4",
+    "source_config_sha256": "9cedb5000b318edb9e09d7baead801d5910117a4765f643e71c40d30225db380",
+    "config_sha256": "4f763eca7b915755c0b71f80084cacdb3290d369669247ff40ee8d87bf1f0f08",
+    "mtp_header_sha256": "8e672f163e3c288f0c8cd968799ef15f16dc3ce822dc572693bf870b64079b91",
+    "norm_vectors_sha256": {
+      "mtp.pre_fc_norm_embedding.weight": "04c4a570850e06f2d8913da8220d54d4c7f87db6eb6d45480b938e8ba41d6a86",
+      "mtp.pre_fc_norm_hidden.weight": "b933b44559879449b1baf2af8385c5c237347307e3fd452394870cb53e6eab6d"
+    }
+  },
+  "mtp_acceptance_proof": {
+    "run_id": "20261124-omlx-mtp-norm-diagnostic",
+    "summary_sha256": "a9e9da95e6a9ea40ca9957e39b9f12fc673591ee70417d808501f90846eef8d3",
+    "approval_sha256": "db1195ae26f3a0c50ce35acc5f7db22dab5edebd2b3d337a8d7f741f3e03410e",
+    "restoration_sha256": "d470ab14eea83381cd4d0524947c2971e439f6de43a623499d1bc25278aeb8f6"
+  },
+  "frozen_harness_source_sha256": {
+    "qwen_bench/client.py": "cb55234b06e62743edd63cc6e3b849e08958fe09a76e6572bfcd341021dd1812",
+    "qwen_bench/metrics.py": "e78c3640f3f30f09205b4e13fa34eec07f9e9fb80fb83146237060a4dd8f016f",
+    "qwen_bench/workloads.py": "114d783908b8b3b98960f21d0000144e508968b2aeecf8c210a701ba8e074b0a",
+    "qwen_bench/experiment.py": "89e5e98cb75f86069dcf9077635b4f362212b737e7aca230c014f5712f634e62",
+    "qwen_bench/host.py": "3a4028dd1e442eb400cc12c3adf2da7ad525f2a86701a02851e9ebe57736cdb3",
+    "qwen_bench/launch.py": "24775cd375f4f824ca7bedebdba7dddd63867fd4740630f5b5982953471aab98",
+    "qwen_bench/mtp_validation.py": "71b0052339de01f5f9579356cbc3d062c19c6f4176422f41dc4aa14a394a5809",
+    "qwen_bench/mtp_norm_overlay.py": "0ee403e96fa2ef421dd48e17f069eb9b1973d685df1893de800433455a33cd0b"
+  },
+  "timing_and_restoration_verified": true,
+  "engine_block_orders": [
+    [
+      "omlx-ar-native",
+      "mtplx-mtp",
+      "omlx-mtp-native",
+      "mtplx-ar",
+      "ollama-ar"
+    ],
+    [
+      "mtplx-mtp",
+      "omlx-mtp-native",
+      "mtplx-ar",
+      "ollama-ar",
+      "omlx-ar-native"
+    ],
+    [
+      "omlx-mtp-native",
+      "mtplx-ar",
+      "ollama-ar",
+      "omlx-ar-native",
+      "mtplx-mtp"
+    ]
+  ],
+  "run_evidence": {
+    "20261124-final-warm": {
+      "frozen_inputs_sha256": "060f487f75bc32129c7664affb9b1b4d6dc96cbe080362aa8259a94ef87c393d",
+      "restoration_receipt_sha256": [
+        "c8e3fe259a2715201e75628864005ab0a60987648d3fb052c86ff4f7dedca7a5"
+      ]
+    },
+    "20261124-warm-repeat-1": {
+      "frozen_inputs_sha256": "590877c873223ef0a8326d0f5d0808211311c6543ccba52bdc8d1bc0f41adb9b",
+      "restoration_receipt_sha256": [
+        "b9e23f19aa4bdcba7e41597ae5c528f59aa8438a64d4610ae73b4af6c0fe1e4b"
+      ]
+    },
+    "20261124-warm-repeat-2": {
+      "frozen_inputs_sha256": "6b4327358a5151500e5043a3fbb4a3837c4836a44b343fc33063c2d052d2c314",
+      "restoration_receipt_sha256": [
+        "31d315ce229d6d06d4f6b873cef0e5297c1ebfe4ce006da2d2d3777d017df230"
+      ]
+    }
+  },
+  "prompt_envelopes_sha256": "539e5f46d798edd8ba76b188cfa5cd983c1dba7628880e8b905131f1348ffe76",
+  "tasks_sha256": "234fc2e8f8ed4705ba78b115de5e05fec37fca23e6200f60603efd0b6c8d66b3",
+  "original_timing_source_preserved": true
+}

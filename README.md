@@ -52,3 +52,6 @@ The completed kernel study’s measurement snapshot contains 98 validated condit
 Private replay records, executed notebooks, logs and environments are retained locally under `local/legacy/` and ignored by Git. Local `runs`, `private` and `.venv` links keep the harness usable; old experiment paths remain compatibility links. A fresh clone contains the shareable snapshots, not those local inputs. Exact reproduction of the historical private-envelope runs requires the retained captures; the synthetic workloads and templates are in the harness.
 
 The oMLX kernel study used source commit `332552c`; repair validation used `f3e3200`. Both commits are preserved in this repository's history. The code on `main` also contains the later repair validation tools. The small accuracy suite and three timing repetitions do not establish universal quality or reliable p95 latency.
+
+
+Latest follow-up: [three warm repetitions and successful actual-agent validation](results/2026-11-24-warm-replication/README.md). Original measurements and quality judgments are preserved.

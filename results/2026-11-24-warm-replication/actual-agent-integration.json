@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "status": "complete",
+  "target_configuration": "production-mtplx-restored",
+  "concurrent_clients": 2,
+  "restricted_to_file_read": true,
+  "timing_comparison_eligible": false,
+  "configuration_hashes_unchanged": true,
+  "clients": [
+    {
+      "profile": "hermes",
+      "success": true,
+      "returncode": 0,
+      "exact_final_value": true,
+      "end_to_end_s": 44.582871666993015,
+      "llm_requests": 2,
+      "tool_result_requests": 1,
+      "tool_result_contains_fixture": true,
+      "first_request_contained_fixture": false,
+      "timed_out": false,
+      "rejected_toolsets": 0
+    },
+    {
+      "profile": "openclaw",
+      "success": true,
+      "returncode": 0,
+      "exact_final_value": true,
+      "end_to_end_s": 46.028930166969076,
+      "llm_requests": 2,
+      "tool_result_requests": 1,
+      "tool_result_contains_fixture": true,
+      "first_request_contained_fixture": false,
+      "timed_out": false,
+      "rejected_toolsets": 0
+    }
+  ],
+  "first_dispatch_gap_s": 9.591598063707352e-05
+}

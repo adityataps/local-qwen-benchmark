@@ -1,0 +1,403 @@
+{
+  "schema_version": 1,
+  "groups": [
+    {
+      "configuration": "mtplx-ar",
+      "concurrency": 1,
+      "trials": 3,
+      "median_output_tok_s": 12.527436579820524,
+      "output_tok_s_range": [
+        12.494155438076781,
+        12.564082734691643
+      ],
+      "median_makespan_s": 653.9246834580554,
+      "makespan_s_range": [
+        652.0173555830261,
+        655.6665667080088
+      ],
+      "median_requests_s": 0.02446764956996196,
+      "median_trial_queued_ttft_s": 333.3752830415615,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "cold": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "mtplx-ar",
+      "concurrency": 2,
+      "trials": 3,
+      "median_output_tok_s": 13.11501408451298,
+      "output_tok_s_range": [
+        12.670761035557913,
+        13.11975111748835
+      ],
+      "median_makespan_s": 624.6276174170198,
+      "makespan_s_range": [
+        624.4020886250073,
+        646.5278586669592
+      ],
+      "median_requests_s": 0.025615261883814414,
+      "median_trial_queued_ttft_s": 306.70220756245544,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 2,
+        "cold": 1
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "mtplx-ar",
+      "concurrency": 4,
+      "trials": 3,
+      "median_output_tok_s": 19.845960789865664,
+      "output_tok_s_range": [
+        18.84832187191169,
+        19.908621206775383
+      ],
+      "median_makespan_s": 412.77920916699804,
+      "makespan_s_range": [
+        411.48002741707023,
+        434.62755229196046
+      ],
+      "median_requests_s": 0.038761642167706375,
+      "median_trial_queued_ttft_s": 211.91582214651862,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "mtplx-mtp",
+      "concurrency": 1,
+      "trials": 3,
+      "median_output_tok_s": 53.56124024632687,
+      "output_tok_s_range": [
+        53.500956602235355,
+        54.148342250641306
+      ],
+      "median_makespan_s": 152.94642100005876,
+      "makespan_s_range": [
+        151.2881033750018,
+        153.1187575000804
+      ],
+      "median_requests_s": 0.10461179735610716,
+      "median_trial_queued_ttft_s": 70.86387912498321,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "mtplx-mtp",
+      "concurrency": 2,
+      "trials": 3,
+      "median_output_tok_s": 54.3384577470309,
+      "output_tok_s_range": [
+        54.33725699034678,
+        55.092540755519806
+      ],
+      "median_makespan_s": 150.7587874160381,
+      "makespan_s_range": [
+        148.69526595901698,
+        150.76211891695857
+      ],
+      "median_requests_s": 0.10612980028716973,
+      "median_trial_queued_ttft_s": 69.61145687499084,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "mtplx-mtp",
+      "concurrency": 4,
+      "trials": 3,
+      "median_output_tok_s": 54.17468756962368,
+      "output_tok_s_range": [
+        54.09183168515616,
+        54.94859631756967
+      ],
+      "median_makespan_s": 151.2145315000089,
+      "makespan_s_range": [
+        149.08479104097933,
+        151.44615637499373
+      ],
+      "median_requests_s": 0.10580993665942125,
+      "median_trial_queued_ttft_s": 70.37997110449942,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "ollama-ar",
+      "concurrency": 1,
+      "trials": 3,
+      "median_output_tok_s": 37.902499454029545,
+      "output_tok_s_range": [
+        37.73933731330539,
+        38.08315110591543
+      ],
+      "median_makespan_s": 216.13350354204886,
+      "makespan_s_range": [
+        215.10825029201806,
+        217.06793450005352
+      ],
+      "median_requests_s": 0.07402831924615146,
+      "median_trial_queued_ttft_s": 101.0737664999906,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "ollama-ar",
+      "concurrency": 2,
+      "trials": 3,
+      "median_output_tok_s": 41.762911196232565,
+      "output_tok_s_range": [
+        41.24739695268558,
+        41.88178398421202
+      ],
+      "median_makespan_s": 196.15490791597404,
+      "makespan_s_range": [
+        195.59816274989862,
+        198.60647229198366
+      ],
+      "median_requests_s": 0.08156818593014173,
+      "median_trial_queued_ttft_s": 91.85520681197522,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "ollama-ar",
+      "concurrency": 4,
+      "trials": 3,
+      "median_output_tok_s": 42.13421108192554,
+      "output_tok_s_range": [
+        41.615107088013175,
+        42.196487796055195
+      ],
+      "median_makespan_s": 194.42632933298592,
+      "makespan_s_range": [
+        194.1393804999534,
+        196.85159004095476
+      ],
+      "median_requests_s": 0.08229338101938583,
+      "median_trial_queued_ttft_s": 90.33674325002357,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "omlx-ar-native",
+      "concurrency": 1,
+      "trials": 3,
+      "median_output_tok_s": 44.64408208234866,
+      "output_tok_s_range": [
+        44.31047151839639,
+        44.720000269241396
+      ],
+      "median_makespan_s": 183.4957651249133,
+      "makespan_s_range": [
+        183.18425649998244,
+        184.87729241605848
+      ],
+      "median_requests_s": 0.08719547281708723,
+      "median_trial_queued_ttft_s": 89.037244812469,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "omlx-ar-native",
+      "concurrency": 2,
+      "trials": 3,
+      "median_output_tok_s": 64.06286291445278,
+      "output_tok_s_range": [
+        62.24463207957214,
+        64.06344614728499
+      ],
+      "median_makespan_s": 127.8743975419784,
+      "makespan_s_range": [
+        127.87323337502312,
+        131.60974250000436
+      ],
+      "median_requests_s": 0.12512277912979058,
+      "median_trial_queued_ttft_s": 59.68077397957677,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "omlx-ar-native",
+      "concurrency": 4,
+      "trials": 3,
+      "median_output_tok_s": 93.4307157196537,
+      "output_tok_s_range": [
+        93.18867605771962,
+        93.6143092201782
+      ],
+      "median_makespan_s": 87.67994483292568,
+      "makespan_s_range": [
+        87.50798962509725,
+        87.9076766250655
+      ],
+      "median_requests_s": 0.18248186663994864,
+      "median_trial_queued_ttft_s": 33.6966323335655,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "omlx-mtp-native",
+      "concurrency": 1,
+      "trials": 3,
+      "median_output_tok_s": 55.49419952941278,
+      "output_tok_s_range": [
+        55.24365246677119,
+        55.747529788169786
+      ],
+      "median_makespan_s": 147.6190317090368,
+      "makespan_s_range": [
+        146.9482151250122,
+        148.2885297080502
+      ],
+      "median_requests_s": 0.10838710845588434,
+      "median_trial_queued_ttft_s": 72.58355993760051,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "omlx-mtp-native",
+      "concurrency": 2,
+      "trials": 3,
+      "median_output_tok_s": 62.064318027769474,
+      "output_tok_s_range": [
+        61.11103230411076,
+        62.613011509141565
+      ],
+      "median_makespan_s": 131.99210529203992,
+      "makespan_s_range": [
+        130.83542545791715,
+        134.05108195904177
+      ],
+      "median_requests_s": 0.12121937114798725,
+      "median_trial_queued_ttft_s": 61.49563937506173,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    },
+    {
+      "configuration": "omlx-mtp-native",
+      "concurrency": 4,
+      "trials": 3,
+      "median_output_tok_s": 90.84065333082147,
+      "output_tok_s_range": [
+        90.84017384559667,
+        91.25599320700346
+      ],
+      "median_makespan_s": 90.17988862504717,
+      "makespan_s_range": [
+        89.76944649999496,
+        90.1803646250628
+      ],
+      "median_requests_s": 0.17742315103676068,
+      "median_trial_queued_ttft_s": 34.73634254100034,
+      "trials_with_visible_ttft": 3,
+      "output_tokens_range": [
+        8192,
+        8192
+      ],
+      "cache_states": {
+        "reused": 3
+      },
+      "truncated_requests": 48
+    }
+  ],
+  "scope": "cache-enabled native-chat replay; observed reuse is retained per trial",
+  "limitations": [
+    "Three repetitions, observed ranges rather than confidence intervals.",
+    "C1/C2/C4 retain their original within-process order and cache carryover.",
+    "Ollama uses different weights; server rendering and cache policies differ.",
+    "No new answer-quality evaluation; see the separately completed study."
+  ]
+}
