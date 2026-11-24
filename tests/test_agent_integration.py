@@ -45,7 +45,8 @@ class IntegrationRelayTest(unittest.TestCase):
             self.assertEqual(primary, 'benchmarklocal/qwen3.8-flash-next-mtplx')
             self.assertEqual(override['agents']['defaults']['model'], {'primary': primary, 'fallbacks': []})
             self.assertEqual(override['models']['providers']['benchmarklocal']['baseUrl'], 'http://127.0.0.1:1234/v1')
-            self.assertEqual(override['tools'], {'allow': ['read']})
+            # Tool Search otherwise adds dispatch/search/describe schemas despite allow=['read'].
+            self.assertEqual(override['tools'], {'allow': ['read'], 'deny': ['skills_read'], 'toolSearch': False})
 
     def test_relay_preserves_stream_and_records_only_tool_evidence(self):
         m=self.module();bodies=[]

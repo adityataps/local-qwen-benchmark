@@ -120,7 +120,7 @@ def openclaw_command(url, fixture):
     override = {
         'models': {'providers': {'benchmarklocal': provider}},
         'agents': {'defaults': {'workspace': str(workspace), 'model': {'primary': primary, 'fallbacks': []}}},
-        'tools': {'allow': ['read']},
+        'tools': {'allow': ['read'], 'deny': ['skills_read'], 'toolSearch': False},
     }
     return [str(runtime / 'bin/bun'), str(runtime / 'lib/node_modules/openclaw/openclaw.mjs'),
             'agent', 'exec', '--config', str(home / '.openclaw/openclaw.json'),
