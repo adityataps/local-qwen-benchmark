@@ -115,10 +115,13 @@ print(json.dumps({'status':native_kernel_status(),'binary_sha256':{str(p.relativ
     for name,path in [('original',TRIAL/'omlx/models'/MODEL),('omlx_compat',TRIAL/'omlx/omlx-models'/MODEL)]:
         info[name]={f:digest(json.loads((path/f).read_text())) for f in ['config.json','tokenizer_config.json','model.safetensors.index.json'] if (path/f).exists()}
     info['checkpoint']=json.loads((TRIAL/'omlx/trial-metadata.json').read_text())
-    overlay=os.environ.get('BENCH_MTP_NORM_OVERLAY_MANIFEST')
-    if overlay:
-        from .mtp_norm_overlay import verify_overlay
-        info['mtp_norm_overlay']=verify_overlay(Path(overlay))
+    if any(n in (labels or []) for n in ['omlx-ar-native','omlx-mtp-native']):
+        from .host import native_overlay_info
+        overlay=native_overlay_info('omlx-mtp-native' if 'omlx-mtp-native' in labels else 'omlx-ar-native')
+        selected=Path(os.environ.get('BENCH_OMLX_NATIVE_MODEL_DIR',str(TRIAL/'omlx/omlx-models')))/MODEL
+        info['native_controls']={'model_directory':str(selected.resolve()),'model_config_sha256':hashlib.sha256((selected/'config.json').read_bytes()).hexdigest(),
+                                 'log_level':os.environ.get('BENCH_OMLX_LOG_LEVEL','info').lower()}
+        if overlay: info['mtp_norm_overlay']=overlay
     version=command(['/opt/homebrew/bin/ollama','--version'],check=False)
     import re
     info['engines']['ollama']={'version':re.findall(r'\b0\.\d+\.\d+\b',version.stdout+version.stderr)}
@@ -192,6 +195,8 @@ async def run_experiment(project, stage='pilot', run_id=None, selected_engines=N
     global TOKENIZER
     if stage not in ['pilot','cache-pilot','calibrate','main','warm']: raise ValueError('Unknown timing stage: '+stage)
     labels=resolve_engines(selected_engines)
+    if stage in ['main','warm'] and os.environ.get('BENCH_OMLX_LOG_LEVEL','info').lower()!='info':
+        raise ValueError('Primary main/warm timing requires INFO logging')
     project=Path(project).resolve()
     from transformers import AutoTokenizer
     TOKENIZER=AutoTokenizer.from_pretrained(TRIAL/'omlx/models'/MODEL,local_files_only=True,trust_remote_code=False)
@@ -208,10 +213,16 @@ async def run_experiment(project, stage='pilot', run_id=None, selected_engines=N
     perf=performance_tasks()
     quality=quality_tasks()
     pin_inputs(root/'tasks.json',{'performance':perf,'quality':quality})
-    source={str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py') if p.name in ['client.py','metrics.py','workloads.py','experiment.py','host.py','launch.py']}
+    source={str(p.relative_to(project)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (project/'qwen_bench').glob('*.py') if p.name in ['client.py','metrics.py','workloads.py','experiment.py','host.py','launch.py','mtp_validation.py','mtp_norm_overlay.py']}
     pin_inputs(root/'frozen-inputs.json',{'stage':stage,'engines':labels,'source':source,'prompts':digest(env),'tasks':digest({'performance':perf,'quality':quality}),
               'isolation_scheme':'native-warm-chat' if stage=='warm' else 'post-template-two-word-v1'})
     provenance(root,labels)
+    if stage in ['main','warm'] and 'omlx-mtp-native' in labels:
+        from .host import native_overlay_info
+        from .mtp_validation import verify_norm_diagnostic
+        proof=os.environ.get('BENCH_MTP_ACCEPTANCE_RUN')
+        if not proof: raise ValueError('Full native MTP timing requires BENCH_MTP_ACCEPTANCE_RUN')
+        pin_inputs(root/'mtp-acceptance-proof.json',verify_norm_diagnostic(Path(proof),native_overlay_info('omlx-mtp-native')))
     receipt=root/('restore-'+str(time.time_ns())+'.json')
     emit(root,'experiment_start',stage=stage,engines=labels,receipt=str(receipt))
     with isolated(receipt):

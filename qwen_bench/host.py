@@ -33,6 +33,25 @@ def omlx_venv(label='omlx-ar'):
     return path
 
 
+def native_overlay_info(label, model_dir=None):
+    if label not in ['omlx-ar-native','omlx-mtp-native']: return None
+    manifest=os.environ.get('BENCH_MTP_NORM_OVERLAY_MANIFEST')
+    required=label=='omlx-mtp-native' or 'BENCH_OMLX_NATIVE_MODEL_DIR' in os.environ
+    if not manifest:
+        if required: raise ValueError('Native MTP/custom view requires its verified norm-overlay manifest')
+        return None
+    from .mtp_norm_overlay import verify_overlay
+    approval=verify_overlay(Path(manifest))
+    selected=Path(model_dir) if model_dir is not None else Path(os.environ.get('BENCH_OMLX_NATIVE_MODEL_DIR',str(TRIAL/'omlx/omlx-models')))
+    if omlx_venv(label)!=Path(approval['overlay']).resolve() or (selected/MODEL).resolve()!=Path(approval['model_view']).resolve():
+        raise ValueError('Native runtime/model directory differs from verified norm overlay')
+    return approval
+
+
+def verified_restoration(receipt):
+    return receipt.get('restored') is True and receipt.get('restore_errors')==[] and receipt.get('config_hashes_changed')==[]
+
+
 def command(args, check=True, **kwargs):
     return subprocess.run([str(x) for x in args],capture_output=True,text=True,check=check,**kwargs)
 
@@ -191,7 +210,9 @@ def _isolate_services(receipt_path):
         time.sleep(3)
         yield r
     finally:
-        restore(path)
+        completed=restore(path)
+        if not verified_restoration(completed):
+            raise RuntimeError('Service restoration/config integrity not verified; inspect '+str(path))
 
 
 def memory_sample():
@@ -205,6 +226,7 @@ def memory_sample():
 
 @contextmanager
 def engine(label, root, max_concurrency=4, warm_cache=False, omlx_mtp_enabled=False, omlx_model_dir=None):
+    native_overlay_info(label,omlx_model_dir)
     root=Path(root); root.mkdir(parents=True,exist_ok=False)
     env={**os.environ,'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','NO_COLOR':'1'}
     env.pop('ANTHROPIC_API_KEY',None)
@@ -237,8 +259,7 @@ def engine(label, root, max_concurrency=4, warm_cache=False, omlx_mtp_enabled=Fa
         else:
             model_dir=TRIAL/'omlx/omlx-models'
         args=[v/'omlx','serve','--model-dir',model_dir,'--base-path',root,'--host','127.0.0.1','--port','8001','--max-concurrent-requests',str(max_concurrency),'--no-hf-cache','--headless']
-        if os.environ.get('BENCH_OMLX_LOG_LEVEL'):
-            args+=['--log-level',os.environ['BENCH_OMLX_LOG_LEVEL']]
+        args+=['--log-level',os.environ.get('BENCH_OMLX_LOG_LEVEL','info').lower()]
         args+=['--paged-ssd-cache-dir',root/'cache','--paged-ssd-cache-max-size','4GB','--hot-cache-max-size','1GB'] if warm_cache else ['--no-cache']
         endpoint.update(base_url='http://127.0.0.1:8001/v1',model=MODEL)
         endpoint['runtime_venv']=str(v.parent)

@@ -12,7 +12,7 @@ import time
 
 from .client import save_json
 from . import experiment
-from .host import MODEL, engine, exclusive_lock, isolated, pid_start
+from .host import MODEL, engine, exclusive_lock, isolated, pid_start, verified_restoration
 from .mtp_repair import mtp_activity, read_header
 from .workloads import objective_score, performance_tasks, quality_tasks
 
@@ -91,6 +91,43 @@ def validate_condition(row):
             raise RuntimeError('MTP acceleration gate failed: require accepted and emitted draft tokens')
 
 
+@contextmanager
+def diagnostic_logging():
+    previous=os.environ.get('BENCH_OMLX_LOG_LEVEL')
+    os.environ['BENCH_OMLX_LOG_LEVEL']='debug'
+    try: yield
+    finally:
+        if previous is None: os.environ.pop('BENCH_OMLX_LOG_LEVEL',None)
+        else: os.environ['BENCH_OMLX_LOG_LEVEL']=previous
+
+
+def verify_norm_diagnostic(root, approval):
+    """Require successful matched smoke evidence for this exact prepared overlay."""
+    from .report import load_trials
+    root=Path(root).resolve(); summary_path=root/'summary.json'
+    summary=json.loads(summary_path.read_text())
+    if json.loads((root/'overlay-approval.json').read_text())!=approval:
+        raise RuntimeError('Acceptance diagnostic belongs to a different overlay')
+    receipt=Path(summary['restoration_receipt']).resolve()
+    if summary.get('restoration_verified') is not True or receipt.parent!=root or not verified_restoration(json.loads(receipt.read_text())):
+        raise RuntimeError('Acceptance diagnostic restoration/config integrity is unverified')
+    conditions=summary.get('conditions',[])
+    expected={(m,c) for m in ['ar','mtp'] for c in [1,2,4]}
+    if len(conditions)!=6 or {(r['mode'],r['concurrency']) for r in conditions}!=expected:
+        raise RuntimeError('Acceptance diagnostic matrix is incomplete')
+    trials={t['condition']:t for t in load_trials(root)}
+    for row in conditions:
+        trial=trials.get(f'{row["mode"]}-c{row["concurrency"]}',{})
+        if not trial.get('validated') or trial.get('requested_requests')!=row['requested'] or trial.get('successful_requests')!=row['requested']:
+            raise RuntimeError('Acceptance diagnostic has an invalid trial checkpoint')
+        if row['requested']<8 or row['successful']!=row['requested'] or row['objective_total']<6 or row['objective_passed']!=row['objective_total']:
+            raise RuntimeError('Acceptance diagnostic requests/correctness checks failed')
+        validate_condition({**row,'require_positive_acceptance':True})
+    return {'run_id':root.name,'summary_sha256':hashlib.sha256(summary_path.read_bytes()).hexdigest(),
+            'approval_sha256':hashlib.sha256((root/'overlay-approval.json').read_bytes()).hexdigest(),
+            'restoration_sha256':hashlib.sha256(receipt.read_bytes()).hexdigest()}
+
+
 def mtp_log_evidence(log_text):
     """Retain every stats segment; explicit multirow cycles prove batching activity."""
     segments=[]; cycles=[]; activations=[]; parked=[]
@@ -138,7 +175,8 @@ async def validate(root, view, summary, require_acceptance=False):
     try:
         with isolated(receipt):
             for mode in ['ar','mtp']:
-                with engine('omlx-ar-native',root/('engine-'+mode),omlx_mtp_enabled=mode=='mtp',omlx_model_dir=view.parent) as endpoint:
+                label='omlx-mtp-native' if require_acceptance and mode=='mtp' else 'omlx-ar-native'
+                with engine(label,root/('engine-'+mode),omlx_mtp_enabled=mode=='mtp',omlx_model_dir=view.parent) as endpoint:
                     warm=[{'id':'warmup','profile':'synthetic','messages':[{'role':'user','content':'Explain latency and throughput in a paragraph.'}],'tools':[],'max_tokens':64}]
                     await experiment.measured(root,endpoint,warm,1,'warmup-'+mode)
                     for concurrency in [1,2,4]:
@@ -184,7 +222,7 @@ def write_report(project, state, summary):
     lines+=['',f'Kernel/model load success alone does not establish speculative activity. Counters during a concurrency-2/4 workload do not prove simultaneous MTP decoding; absent counters alone do not establish fallback. Open-ended performance prompts are not correctness-scored and use a {cap}-token cap. Evidence for any attempted requests and cleanup is retained in the run directory. No cloud judge or paid API calls were made.','']
     if summary.get('require_positive_acceptance'):
         lines+=['For this norm-overlay diagnostic, the draft column sums examined draft positions from disjoint log segments, not every deeper proposed token. Performance probes use a 256-token cap. C1 requires accepted drafts and positive draft emits before C2/C4.','',
-                '| Mode | Concurrency | Accepted draft emits | Explicit multirow acceptance observed |',
+                '| Mode | Concurrency | Draft emits (head or context copy) | Explicit multirow head acceptance observed |',
                 '|---|---:|---:|---|']
         for row in summary['conditions']:
             lines.append(f'| {row["mode"]} | {row["concurrency"]} | {row.get("draft_emits",0)} | {row.get("segment_evidence",{}).get("multirow_acceptance_observed",False)} |')
@@ -200,7 +238,7 @@ async def run_norm_diagnostic(project, manifest_path, run_id=None):
     state={'status':'running','run_id':run_id,'pid':os.getpid()}
     summary={'conditions':[],'restoration_verified':False,'require_positive_acceptance':True}
     try:
-        with exclusive_lock(project/'pipeline.lock'):
+        with exclusive_lock(project/'pipeline.lock'),diagnostic_logging():
             approval=verify_overlay(manifest_path)
             view=Path(os.environ['BENCH_OMLX_NATIVE_MODEL_DIR'])/MODEL
             runtime=Path(os.environ['BENCH_OMLX_NATIVE_VENV'])

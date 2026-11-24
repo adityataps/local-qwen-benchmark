@@ -1,10 +1,47 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 class ValidationGateTest(unittest.TestCase):
+    def test_full_matrix_acceptance_proof_rejects_stale_view_and_failed_checks(self):
+        from qwen_bench import mtp_validation
+        self.assertTrue(callable(getattr(mtp_validation,'verify_norm_diagnostic',None)))
+        from qwen_bench.workloads import digest
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); approval={'overlay':'fixed-runtime','model_view':'fixed-view'}
+            (root/'overlay-approval.json').write_text(json.dumps(approval))
+            receipt=root/'restore-1.json';receipt.write_text(json.dumps({'restored':True,'restore_errors':[],'config_hashes_changed':[]}))
+            conditions=[]
+            for mode in ['ar','mtp']:
+                for c in [1,2,4]:
+                    conditions.append({'mode':mode,'concurrency':c,'successful':8,'requested':8,'objective_passed':6,'objective_total':6,'drafted':6 if mode=='mtp' else 0,'accepted':3 if mode=='mtp' else 0,'draft_emits':3 if mode=='mtp' else 0})
+                    case=root/f'{mode}-c{c}';case.mkdir();trial={'successful_requests':8,'requested_requests':8}
+                    (case/'trial.json').write_text(json.dumps(trial));(case/'complete.json').write_text(json.dumps({'trial_sha256':digest(trial)}))
+            summary={'restoration_verified':True,'restoration_receipt':str(receipt),'conditions':conditions}
+            path=root/'summary.json';path.write_text(json.dumps(summary))
+            proof=mtp_validation.verify_norm_diagnostic(root,approval)
+            self.assertEqual(proof['run_id'],root.name)
+            with self.assertRaises(RuntimeError):mtp_validation.verify_norm_diagnostic(root,{**approval,'model_view':'other'})
+            summary['conditions'][3]['accepted']=0;path.write_text(json.dumps(summary))
+            with self.assertRaises(RuntimeError):mtp_validation.verify_norm_diagnostic(root,approval)
+            summary['conditions'][3]['accepted']=3;path.write_text(json.dumps(summary))
+            receipt.write_text(json.dumps({'restored':True,'restore_errors':[],'config_hashes_changed':['changed']}))
+            with self.assertRaises(RuntimeError):mtp_validation.verify_norm_diagnostic(root,approval)
+
+    def test_diagnostic_debug_is_scoped_even_on_failure(self):
+        from qwen_bench import mtp_validation
+        self.assertTrue(callable(getattr(mtp_validation,'diagnostic_logging',None)))
+        with patch.dict(os.environ,{'BENCH_OMLX_LOG_LEVEL':'info'}):
+            with self.assertRaises(RuntimeError):
+                with mtp_validation.diagnostic_logging():
+                    self.assertEqual(os.environ['BENCH_OMLX_LOG_LEVEL'],'debug')
+                    raise RuntimeError('diagnostic failed')
+            self.assertEqual(os.environ['BENCH_OMLX_LOG_LEVEL'],'info')
+
     def test_acceleration_gate_requires_accepted_and_emitted_drafts(self):
         from qwen_bench.mtp_validation import validate_condition
         row={'mode':'mtp','concurrency':1,'objective_passed':6,'objective_total':6,

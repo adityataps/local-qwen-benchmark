@@ -1,10 +1,19 @@
 import unittest
 import tempfile
+import json
 from pathlib import Path
 from qwen_bench import judge
 
 
 class JudgeTest(unittest.TestCase):
+    def test_grading_rejects_drifted_or_incomplete_restoration_receipts(self):
+        good={'restored':True,'restore_errors':[],'config_hashes_changed':[]}
+        for bad in [{**good,'config_hashes_changed':['user-config']},{**good,'restored':'yes'},{'restored':True}]:
+            with self.subTest(receipt=bad),tempfile.TemporaryDirectory() as d:
+                p=Path(d);(p/'restore-1.json').write_text(json.dumps(bad))
+                with self.assertRaisesRegex(RuntimeError,'verified'):
+                    judge.grade_run(p)
+
     def test_concurrent_grader_is_rejected_before_reading_key(self):
         from qwen_bench.host import exclusive_lock
         with tempfile.TemporaryDirectory() as d:

@@ -6,11 +6,45 @@ import subprocess
 import sys
 import plistlib
 import os
+import hashlib
 from unittest.mock import patch
 from qwen_bench import host
 
 
 class HostTest(unittest.TestCase):
+    def test_native_overlay_is_required_and_bound_to_actual_runtime_and_view(self):
+        self.assertTrue(callable(getattr(host,'native_overlay_info',None)), 'native overlay binding missing')
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); runtime=root/'runtime'; view=root/'models'/host.MODEL
+            (runtime/'bin').mkdir(parents=True); view.mkdir(parents=True)
+            for n in ['python','omlx']:(runtime/'bin'/n).touch()
+            approved={'overlay':str(runtime),'model_view':str(view)}
+            variables={'BENCH_OMLX_NATIVE_VENV':str(runtime),'BENCH_OMLX_NATIVE_MODEL_DIR':str(view.parent)}
+            with patch.dict(os.environ,variables,clear=True):
+                with self.assertRaises(ValueError):host.native_overlay_info('omlx-mtp-native')
+                with self.assertRaises(ValueError):host.native_overlay_info('omlx-ar-native')
+                os.environ['BENCH_MTP_NORM_OVERLAY_MANIFEST']=str(runtime/'norm-overlay-manifest.json')
+                with patch('qwen_bench.mtp_norm_overlay.verify_overlay',return_value=approved):
+                    self.assertEqual(host.native_overlay_info('omlx-mtp-native'),approved)
+                    with self.assertRaises(ValueError):host.native_overlay_info('omlx-mtp-native',root/'different-models')
+                    os.environ['BENCH_OMLX_NATIVE_VENV']=str(root/'other-runtime')
+                    with self.assertRaises((ValueError,FileNotFoundError)):host.native_overlay_info('omlx-mtp-native')
+            with patch.dict(os.environ,{},clear=True):
+                self.assertIsNone(host.native_overlay_info('omlx-ar-native'))
+
+    def test_configuration_drift_prevents_stage_completion_after_restoration(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); config=root/'config';config.write_text('before')
+            receipt=root/'receipt.json'
+            snapshot={'services':[],'frozen':[],'config_hashes':{str(config):hashlib.sha256(config.read_bytes()).hexdigest()},'restored':False}
+            def boundary(args,**kwargs):return subprocess.CompletedProcess(args,0,stdout='',stderr='')
+            with patch.object(host,'HOME',root),patch.object(host,'snapshot',return_value=snapshot),patch.object(host,'command',side_effect=boundary),patch.object(host.time,'sleep'):
+                with self.assertRaises(RuntimeError):
+                    with host.isolated(receipt):config.write_text('user changed config')
+            value=json.loads(receipt.read_text())
+            self.assertEqual(value['config_hashes_changed'],[str(config)])
+            self.assertEqual(value['restore_errors'],[])
+
     def test_native_label_selects_its_own_environment(self):
         with tempfile.TemporaryDirectory() as d:
             baseline=Path(d)/'baseline'; native=Path(d)/'native'

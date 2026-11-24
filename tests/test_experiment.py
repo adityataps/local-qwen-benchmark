@@ -1,4 +1,5 @@
 import copy
+import asyncio
 import unittest
 import tempfile
 from pathlib import Path
@@ -9,6 +10,12 @@ from qwen_bench import experiment
 
 
 class ExperimentTest(unittest.TestCase):
+    def test_primary_timing_rejects_debug_before_service_or_model_access(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{'BENCH_OMLX_LOG_LEVEL':'debug'}):
+            with self.assertRaisesRegex(ValueError,'INFO'):
+                asyncio.run(experiment.run_experiment(Path(d),'main','never-start',['omlx-ar-native']))
+            self.assertEqual(list(Path(d).iterdir()),[])
+
     def test_engine_selection_rejects_unknown_empty_and_duplicate_backends(self):
         self.assertTrue(callable(getattr(experiment,'resolve_engines',None)), 'targeted notebook engine selection missing')
         for selected in [[],['typo'],['omlx-ar','omlx-ar']]:

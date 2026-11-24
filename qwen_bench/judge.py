@@ -11,7 +11,7 @@ import urllib.request
 
 from .client import save_json
 from .workloads import digest, judge_item, quality_tasks
-from .host import exclusive_lock
+from .host import exclusive_lock, verified_restoration
 
 MODEL='claude-sonnet-5-5'
 INPUT_PER_MILLION=2.0
@@ -106,8 +106,8 @@ def grade_run(run_path, budget_usd=4.0):
 def _grade_run(root, budget_usd):
     directory=root/'claude-grades'; directory.mkdir(exist_ok=True)
     receipts=list(root.glob('restore-*.json'))
-    if not receipts or any(not json.loads(p.read_text()).get('restored') for p in receipts):
-        raise RuntimeError('Restore the timing experiment before grading')
+    if not receipts or any(not verified_restoration(json.loads(p.read_text())) for p in receipts):
+        raise RuntimeError('Timing restoration/config integrity must be verified before grading')
     progress=[json.loads(line) for line in (root/'progress.jsonl').read_text().splitlines()]
     if not any(e['event']=='timing_complete' for e in progress): raise RuntimeError('Timing has not completed')
     envelopes=json.loads((root/'envelopes.private.json').read_text())
