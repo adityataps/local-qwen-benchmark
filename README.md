@@ -18,6 +18,7 @@ With native kernels, matched Hermes TTFT fell from 31.06 to 21.07 seconds and Op
 
 - [Published-results notebook](notebooks/Results.ipynb) reads only the committed numeric snapshots. It makes no network or model calls.
 - [Benchmark notebook](Benchmark.ipynb) controls private prompt replay, timing, Claude grading and analysis on the Mac Studio.
+- [Actual-agent integration notebook](notebooks/AgentIntegration.ipynb) checks a restricted file-tool round trip after the timing pipeline; its default mode only reads existing results.
 - [Method, controls and recovery](docs/methodology.md) describes cache/token audits, counterbalancing, metrics, service isolation and cost controls.
 - [MTP repair design](docs/superpowers/specs/2026-11-23-mtp-metadata-repair-design.md) records the approved weight-preserving approach.
 

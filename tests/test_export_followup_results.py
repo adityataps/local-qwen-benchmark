@@ -1,0 +1,386 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from scripts.export_followup_results import memory_summary
+
+from qwen_bench.judge import MODEL, RUBRIC, SCHEMA, prepare_item
+from qwen_bench.workloads import digest, performance_tasks, quality_tasks
+
+
+LABELS = ("omlx-ar-native", "omlx-mtp-native", "mtplx-ar", "mtplx-mtp", "ollama-ar")
+PROFILES = ("plain", "hermes", "openclaw")
+QUALITY_TASKS = quality_tasks()
+TASKS = {"performance": performance_tasks(), "quality": QUALITY_TASKS}
+SECRET = "/private/HOSTNAME/SERIAL/prompt-tool-secret-sk-123"
+RECEIPT = {"restored": True, "restore_errors": [], "config_hashes_changed": []}
+HEX = "a" * 64
+
+
+class MemoryActivityTest(unittest.TestCase):
+    def test_swap_movement_is_retained_even_when_allocation_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/'telemetry.json'
+            before={'swap':'vm.swapusage: used = 5.00M','vm_stat':'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nSwapins: 10.\nSwapouts: 20.\n'}
+            after={**before,'vm_stat':'Mach Virtual Memory Statistics: (page size of 16384 bytes)\nSwapins: 13.\nSwapouts: 27.\n'}
+            put(path,{'before':before,'samples':[],'after':after})
+            value=memory_summary(path)
+            self.assertEqual(value['swap_used_delta_bytes'],0)
+            self.assertEqual(value['swap_in_pages_delta'],3)
+            self.assertEqual(value['swap_out_pages_delta'],7)
+
+
+def put(path, value):
+    path.write_text(json.dumps(value))
+    return value
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def trial_checkpoint(directory, trial):
+    directory.mkdir(exist_ok=True)
+    put(directory / "trial.json", trial)
+    put(directory / "complete.json", {"input_sha256": HEX, "trial_sha256": digest(trial)})
+
+
+def make_trial(root, condition, configuration, concurrency, schedule, stage):
+    requests = []
+    counts = [1 if stage == "main" and configuration == "ollama-ar" else 0] * len(schedule)
+    if stage == "warm" and configuration.startswith("omlx"):
+        counts[0] = 2030
+    cache = "reused" if counts[0] > 4 else "header_only" if counts[0] else "cold"
+    for i, (identifier, profile, task) in enumerate(schedule):
+        answer = task.get("reference", "answer") if task.get("kind") in ("exact", "json") else SECRET
+        if configuration == "omlx-mtp-native" and concurrency == 4 and task.get("kind") == "exact":
+            answer = "0"
+        requests.append({
+            "id": identifier, "profile": profile, "task_id": task["id"], "text": answer,
+            "reasoning": SECRET, "events": [{"contents": SECRET}], "tool_parts": [SECRET],
+            "error": None, "truncated": True, "transport_complete": True,
+            "generation_success": True, "answer_complete": False, "finish_reason": "length",
+            "metrics": {
+                "success": True, "client_queue_s": i * 2, "ttft_visible_s": 1.5,
+                "ready_to_first_visible_s": i * 2 + 1.5, "decode_tok_s": 2.25,
+                "input_tokens": 2048, "output_tokens": 10, "unrecognized_metric": 123,
+                "decode_rate_basis": SECRET,
+            },
+            "usage": {"prompt_tokens": 2048, "completion_tokens": 10, "private": SECRET},
+        })
+    n = len(requests)
+    payload_suffix = condition.replace(configuration, "configuration")
+    trial = {
+        "endpoint": {"label": configuration, "cache_condition": "cold-prefix" if stage == "main" else "warm-prefix",
+                     "server_log": SECRET},
+        "concurrency": concurrency, "requested_requests": n, "successful_requests": n, "makespan_s": 6.,
+        "content_makespan_s": 5., "successful_requests_per_min": n * 10.,
+        "successful_generations_per_min": n * 10., "completed_answers": 0, "completed_answers_per_min": 0.,
+        "output_tokens": 10 * n, "aggregate_tok_s": 10 * n / 6, "aggregate_content_tok_s": 2 * n,
+        "pairwise_generated_window_overlap_s": 0.5,
+        "cache_evidence": {"observed": cache, "counts": counts, "source": "response_usage", "raw": SECRET},
+        "valid_for_cold_comparison": cache == "cold", "input_payload_sha256": digest(payload_suffix),
+        "prompt_token_audit": [
+            {"request_id": r["id"], "expected": 2048 if stage == "main" else None, "reported": 2048,
+             "prompt_sha256": HEX} for r in requests
+        ],
+        "requests": requests,
+    }
+    trial_checkpoint(root / condition, trial)
+
+
+def write_run(root, stage):
+    root.mkdir()
+    put(root / "frozen-inputs.json", {
+        "stage": stage, "engines": list(LABELS), "prompts": HEX, "tasks": digest(TASKS),
+        "source": {"qwen_bench/experiment.py": HEX, SECRET: HEX},
+        "isolation_scheme": "post-template-two-word-v1" if stage == "main" else "native-warm-chat",
+    })
+    put(root / "tasks.json", TASKS)
+    put(root / "manifest.json", {
+        "hardware": f"Chip: Apple M4 Max\nTotal Number of Cores: 16\nMemory: 128 GB\nSerial Number: {SECRET}",
+        "os": "ProductVersion:\t27.2.1\n", "python": "3.13.5 (main, ...)\n", "python_executable": SECRET,
+        "engines": {
+            "omlx-native": {
+                "mlx": "0.32.4", "mlx-lm": "0.32.3.dev8+g0d4d3d04f", "omlx": "0.8.2",
+                "runtime_venv": SECRET, "native_kernels": {
+                    "status": {"attention": {"available": True, "import_error": SECRET}},
+                    "binary_sha256": {"attention/omlx_attention_kernels.metallib": HEX, SECRET: HEX},
+                },
+            },
+            "omlx": {"omlx": "0.8.2"},
+            "mtplx": {"mtplx": "2.12.3"},
+            "ollama": {"version": ["0.40.16"], "template": SECRET, "model_manifest_sha256": HEX,
+                       "config_digest": "sha256:" + HEX, "layers": 3},
+        },
+        "checkpoint": {"repo": "Youssofal/Qwen3.8-Flash-Next-MTPLX-Optimized-Speed",
+                       "revision": "b" * 40, "omlx_source_commit": "c" * 40, "target": SECRET},
+        "original": {"config.json": HEX, SECRET: HEX}, "omlx_compat": {"config.json": HEX},
+        "native_controls": {
+            "log_level": "info", "model_directory": SECRET, "model_config_sha256": HEX,
+            "mtp_norm_overlay": {
+                "model_view": SECRET, "patched_source_sha256": HEX, "source_config_sha256": HEX,
+                "config_sha256": HEX, "mtp_header_sha256": HEX, "norm_vectors_sha256": {
+                    "mtp.pre_fc_norm_embedding.weight": HEX, "mtp.pre_fc_norm_hidden.weight": HEX,
+                },
+            },
+        },
+    })
+    put(root / "mtp-acceptance-proof.json", {
+        "run_id": "20261124-omlx-mtp-norm-diagnostic", "summary_sha256": HEX,
+        "approval_sha256": HEX, "restoration_sha256": HEX,
+    })
+    put(root / "restore-123.json", {**RECEIPT, "private": SECRET})
+    events = [
+        {"event": "experiment_start", "stage": stage, "engines": list(LABELS),
+         "receipt": SECRET + "/restore-123.json"},
+        {"event": "timing_complete"}, {"event": "services_restored"},
+    ]
+    (root / "progress.jsonl").write_text("".join(json.dumps(row) + "\n" for row in events))
+    perf = performance_tasks()
+    backlog = [(f"{PROFILES[1+i%2]}-{task['id']}", PROFILES[1+i%2], task) for i, task in enumerate(perf)]
+    for label in LABELS:
+        if stage == "warm":
+            for c in (1, 2, 4):
+                make_trial(root, f"warm-throughput-{label}-c{c}", label, c, backlog, stage)
+            continue
+        for r in range(3):
+            for c in (1, 2, 4):
+                make_trial(root, f"throughput-r{r}-{label}-c{c}", label, c, backlog, stage)
+            for i in range(1 if r == 2 else 2):
+                for profile in PROFILES:
+                    make_trial(root, f"single-{profile}-r{r}-{i}-{label}", label, 1,
+                               [(profile, profile, perf[0])], stage)
+                for left, right in (("plain", "plain"), ("hermes", "hermes"), ("openclaw", "openclaw"),
+                                    ("hermes", "openclaw")):
+                    make_trial(root, f"pair-{left}-{right}-r{r}-{i}-{label}", label, 2,
+                               [(left + "-0", left, perf[0]), (right + "-1", right, perf[0])], stage)
+        for c in (1, 4):
+            quality = [(f"{profile}-{task['id']}", profile, task) for task in QUALITY_TASKS
+                       if c == 1 or task["id"] in ("math-0", "json-0", "judge-2", "judge-6")
+                       for profile in PROFILES[1:]]
+            make_trial(root, f"quality-{label}-c{c}", label, c, quality, stage)
+
+
+def write_grades(directory):
+    directory.mkdir()
+    mapping, quarantined = [], []
+    grade_ids = {
+        task["id"]: digest({"item": prepare_item(task, {"text": SECRET}), "rubric": RUBRIC,
+                            "model": MODEL, "schema": SCHEMA})
+        for task in QUALITY_TASKS if task["kind"] == "judge"
+    }
+    for label in LABELS:
+        for c in (1, 4):
+            for task in range(8) if c == 1 else (2, 6):
+                for profile in PROFILES[1:]:
+                    row = {"condition": f"quality-{label}-c{c}", "request_id": f"{profile}-judge-{task}",
+                           "task_id": f"judge-{task}", "profile": profile, "engine": label, "concurrency": c,
+                           "grade_id": grade_ids[f"judge-{task}"], "truncated": True}
+                    if label == "ollama-ar" and c == 1 and task == 0 and profile == "hermes":
+                        quarantined.append({"condition": row["condition"], "request_id": row["request_id"],
+                                            "reason": SECRET})
+                    else:
+                        mapping.append(row)
+    put(directory / "mapping.json", mapping)
+    put(directory / "quarantined.json", quarantined)
+    put(directory / "summary.json", {"model": MODEL, "unique_answers": 8,
+                                    "complete": 8, "quarantined_answers": 1, "errors": 0,
+                                    "actual_cost_usd": .008, "reserved_ceiling_usd": .08, "private": SECRET})
+    for grade_id in grade_ids.values():
+        put(directory / ("grade-" + grade_id + ".json"), {
+            "id": grade_id, "status": "complete", "actual_usd": .001, "reserved_usd": .01,
+            "grade": {"correctness": 3, "instruction_following": 4, "reason": SECRET},
+        })
+
+
+class FollowupExportTest(unittest.TestCase):
+    def setUp(self):
+        self.sandbox = tempfile.TemporaryDirectory()
+        self.addCleanup(self.sandbox.cleanup)
+        root = Path(self.sandbox.name)
+        self.main = root / "20261124-final-main"
+        self.warm = root / "20261124-final-warm"
+        self.output = root / "public"
+        write_run(self.main, "main")
+        write_run(self.warm, "warm")
+        write_grades(self.main / "claude-grades")
+
+    def export(self, **options):
+        from scripts.export_followup_results import export_results
+        return export_results(self.main, self.warm, self.output, **options)
+
+    def test_exports_validated_metrics_and_explicit_analysis_scopes(self):
+        pair = self.main / "pair-hermes-openclaw-r0-0-omlx-ar-native"
+        def snapshot(pages, swap):
+            return {"vm_stat": f"Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                               f"Pages occupied by compressor: {pages}.\nPages wired down: 128.\n",
+                    "swap": f"vm.swapusage: total = 1024.00M used = {swap}M free = 1024.00M",
+                    "processes": SECRET}
+        put(pair / "host-telemetry.json",
+            {"before": snapshot(64, 1), "samples": [snapshot(128, 5)], "after": snapshot(32, 3)})
+        self.export()
+        data = read(self.output / "measurements.json")
+        self.assertEqual(data["schema_version"], 1)
+        self.assertEqual(len(data["trials"]), 245)
+        self.assertEqual(sum(len(t["requests"]) for t in data["trials"]), 1515)
+        rows = {t["condition"]: t for t in data["trials"]}
+        self.assertTrue(rows["throughput-r0-omlx-ar-native-c1"]["primary_same_payload"])
+        ollama = rows["throughput-r0-ollama-ar-c1"]
+        self.assertFalse(ollama["primary_same_payload"])
+        self.assertEqual(ollama["cache_state"], "header_only")
+        self.assertEqual(ollama["cached_tokens"], [1] * 16)
+        self.assertEqual(rows["warm-throughput-mtplx-ar-c4"]["cache_state"], "cold")
+        trial = rows[pair.name]
+        self.assertEqual(trial["content_makespan_s"], 5.)
+        self.assertEqual(trial["aggregate_tok_s"], 20 / 6)
+        self.assertEqual(trial["aggregate_content_tok_s"], 4)
+        self.assertEqual(trial["pairwise_generated_window_overlap_s"], .5)
+        self.assertEqual(trial["successful_requests_per_min"], 20)
+        self.assertEqual(trial["truncated_requests"], 2)
+        self.assertEqual(trial["requests"][1]["metrics"]["ready_to_first_visible_s"], 3.5)
+        self.assertEqual(trial["requests"][1]["metrics"]["decode_tok_s"], 2.25)
+        self.assertEqual(trial["telemetry"]["sampled_compressor_peak_bytes"], 2097152)
+        self.assertEqual(trial["telemetry"]["sampled_swap_used_peak_bytes"], 5242880)
+        self.assertEqual(trial["telemetry"]["swap_used_delta_bytes"], 2097152)
+
+    def test_excludes_private_fields_from_all_exports(self):
+        self.export()
+        for path in self.output.iterdir():
+            self.assertNotIn(SECRET, path.read_text(), path.name)
+        provenance = read(self.output / "provenance.json")
+        self.assertEqual(provenance["checkpoint"]["revision"], "b" * 40)
+        self.assertEqual(provenance["installed_engines"]["mtplx"]["mtplx"], "2.12.3")
+        self.assertEqual(provenance["native_binary_sha256"], {"attention/omlx_attention_kernels.metallib": HEX})
+        self.assertEqual(provenance["mtp_norm_overlay"]["patched_source_sha256"], HEX)
+        row = read(self.output / "measurements.json")["trials"][0]["requests"][0]
+        self.assertEqual(set(row) & {"text", "reasoning", "events", "tool_parts", "usage"}, set())
+        self.assertNotIn("unrecognized_metric", row["metrics"])
+        self.assertNotIn("decode_rate_basis", row["metrics"])
+
+    def test_quality_scores_report_reference_and_judge_denominators(self):
+        self.export()
+        summary = read(self.output / "judge-summary.json")
+        self.assertEqual(summary["complete"], 8)
+        self.assertEqual(summary["actual_cost_usd"], .008)
+        self.assertEqual(summary["candidate_answers"], 100)
+        self.assertEqual(summary["scored_answers"], 99)
+        self.assertEqual(summary["quarantined_answers"], 1)
+        quality = read(self.output / "quality.json")
+        self.assertEqual(sum(r["objective_applicable"] for r in quality["coverage"]), 180)
+        focus = next(r for r in quality["coverage"] if r["configuration"] == "omlx-mtp-native"
+                     and r["concurrency"] == 4 and r["profile"] == "hermes")
+        self.assertEqual((focus["objective_passed"], focus["objective_applicable"]), (1, 2))
+        self.assertEqual((focus["mean_correctness"], focus["mean_instruction_following"]), (3, 4))
+        pair = next(r for r in quality["agreement"] if r["left_configuration"] == "omlx-ar-native"
+                    and r["right_configuration"] == "omlx-mtp-native" and r["left_concurrency"] == 4)
+        self.assertEqual((pair["matching"], pair["total"]), (6, 8))
+
+    def test_refuses_missing_condition_without_creating_output(self):
+        directory = self.main / "throughput-r0-omlx-ar-native-c1"
+        (directory / "trial.json").unlink()
+        with self.assertRaisesRegex(ValueError, "condition coverage"):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_refuses_tampered_trial_even_after_timing_completed(self):
+        condition = self.main / "throughput-r0-omlx-ar-native-c1" / "trial.json"
+        put(condition, {**read(condition), "aggregate_tok_s": 500})
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_refuses_failed_request_even_with_matching_checkpoint(self):
+        directory = self.main / "throughput-r0-omlx-ar-native-c1"
+        trial = read(directory / "trial.json")
+        trial["requests"][0]["metrics"]["success"] = False
+        trial_checkpoint(directory, trial)
+        with self.assertRaisesRegex(ValueError, "request success"):
+            self.export()
+
+    def test_refuses_token_count_mismatch_and_unverified_cold_cache(self):
+        directory = self.main / "throughput-r0-omlx-ar-native-c1"
+        trial = read(directory / "trial.json")
+        trial["prompt_token_audit"][0]["expected"] = 1
+        trial_checkpoint(directory, trial)
+        with self.assertRaisesRegex(ValueError, "prompt token"):
+            self.export()
+        trial["prompt_token_audit"][0]["expected"] = 2048
+        trial["cache_evidence"]["observed"] = "unverified"
+        trial_checkpoint(directory, trial)
+        with self.assertRaisesRegex(ValueError, "cold cache"):
+            self.export()
+
+    def test_refuses_cross_configuration_payload_mismatch(self):
+        directory = self.main / "throughput-r0-mtplx-ar-c1"
+        trial = read(directory / "trial.json")
+        trial["input_payload_sha256"] = "e" * 64
+        trial_checkpoint(directory, trial)
+        with self.assertRaisesRegex(ValueError, "same-payload"):
+            self.export()
+
+    def test_refuses_stale_completion_or_unverified_restoration(self):
+        progress = self.warm / "progress.jsonl"
+        original = progress.read_text()
+        start = original.splitlines()[0]
+        progress.write_text(original + start + "\n")
+        with self.assertRaisesRegex(ValueError, "completion.*latest"):
+            self.export()
+        progress.write_text(original)
+        put(self.warm / "restore-123.json", {**RECEIPT, "config_hashes_changed": [SECRET]})
+        with self.assertRaisesRegex(ValueError, "restoration receipts"):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_refuses_incomplete_judging_and_existing_destination(self):
+        mapping = self.main / "claude-grades" / "mapping.json"
+        put(mapping, read(mapping)[:-1])
+        with self.assertRaisesRegex(ValueError, "judge coverage"):
+            self.export()
+        self.assertFalse(self.output.exists())
+        self.output.mkdir()
+        keep = self.output / "keep"
+        keep.write_text("unchanged")
+        with self.assertRaises(FileExistsError):
+            self.export()
+        self.assertEqual(list(self.output.iterdir()), [keep])
+
+    def test_refuses_stale_grade_linked_to_a_different_task(self):
+        path = self.main / "claude-grades" / "mapping.json"
+        rows = read(path)
+        rows[0]["grade_id"] = rows[2]["grade_id"]
+        put(path, rows)
+        with self.assertRaisesRegex(ValueError, "Judge grade identity"):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_rejects_private_string_in_allowlisted_measurement(self):
+        directory = self.main / "throughput-r0-omlx-ar-native-c1"
+        trial = read(directory / "trial.json")
+        trial["requests"][0]["metrics"]["decode_tok_s"] = SECRET
+        trial_checkpoint(directory, trial)
+        with self.assertRaisesRegex(ValueError, "Invalid numeric field"):
+            self.export()
+        self.assertFalse(self.output.exists())
+
+    def test_integration_exports_failed_status_without_client_text_or_paths(self):
+        path = self.main.parent / "integration-summary.json"
+        put(path, {
+            "schema_version": 1, "status": "failed", "target_configuration": "production-mtplx-restored",
+            "concurrent_clients": 2, "restricted_to_file_read": True, "timing_comparison_eligible": False,
+            "configuration_hashes_unchanged": True, "first_dispatch_gap_s": .005, "error": SECRET,
+            "clients": [
+                {"profile": "hermes", "success": True, "exact_final_value": True, "returncode": 0,
+                 "end_to_end_s": 2.0, "tool_result_requests": 1, "result": SECRET},
+                {"profile": "openclaw", "success": False, "exact_final_value": False, "returncode": 1,
+                 "end_to_end_s": 1.0, "tool_result_requests": 0, "result": SECRET},
+            ],
+        })
+        self.export(integration=path)
+        public_path = self.output / "actual-agent-integration.json"
+        public = read(public_path)
+        self.assertFalse(public["timing_comparison_eligible"])
+        self.assertEqual(public["status"], "failed")
+        self.assertEqual(public["first_dispatch_gap_s"], .005)
+        self.assertEqual([client["success"] for client in public["clients"]], [True, False])
+        self.assertNotIn(SECRET, public_path.read_text())
