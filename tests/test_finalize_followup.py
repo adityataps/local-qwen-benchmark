@@ -60,6 +60,24 @@ class FinalizeFollowupTest(unittest.TestCase):
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         return module
 
+    def test_distinct_followup_contract_publishes_only_its_named_files_and_branch(self):
+        m=self.module()
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);repo,bare,git=self.git_fixture(root)
+            git('switch','-c','warm-replication-agent-fix')
+            snapshot='2026-11-24-warm-replication';files=('measurements.json','summary.json','README.md','throughput.png')
+            folder=repo/'results'/snapshot;folder.mkdir()
+            for name in files:(folder/name).write_bytes(b'follow-up artifact '+name.encode())
+            names={'README.md','results/README.md'}|{'results/'+snapshot+'/'+name for name in files}
+            state={'source_commit':git('rev-parse','HEAD'),'generated_files':{name:hashlib.sha256((repo/name).read_bytes()).hexdigest() for name in names}}
+            path=root/'state.json'
+            head=m.commit_artifacts(repo,state,path,snapshot=snapshot,files=files)
+            m.publish_commit(repo,state,path,expected_remote=str(bare),branch='warm-replication-agent-fix')
+            self.assertTrue(state['main_verified'])
+            self.assertEqual(subprocess.run(['git','--git-dir',str(bare),'rev-parse','refs/heads/warm-replication-agent-fix'],capture_output=True,text=True,check=True).stdout.strip(),head)
+            self.assertNotEqual(subprocess.run(['git','--git-dir',str(bare),'rev-parse','refs/heads/finish-comparison'],capture_output=True,text=True,check=True).stdout.strip(),head)
+            self.assertEqual(set(git('show','--pretty=','--name-only','HEAD').splitlines()),{'results/'+snapshot+'/'+name for name in files})
+
     def test_incomplete_pipeline_is_rejected_before_postprocessing(self):
         m=self.module()
         with tempfile.TemporaryDirectory() as d:

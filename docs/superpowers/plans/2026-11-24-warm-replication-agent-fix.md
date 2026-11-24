@@ -27,16 +27,18 @@ Unexpected OpenClaw wrapper schemas; forged or missing integration receipts; sta
 **Files:** `scripts/check_agent_integration.py`, `tests/test_agent_integration.py`.
 **Interface:** Existing `openclaw_command(url, fixture)` and `verify_saved_integration(project, summary)`.
 
-- [ ] Reproduce outgoing schema without a model call; trace installed runtime/docs to the default Tool Search layer.
-- [ ] Watch a regression test fail for absent explicit `tools.toolSearch: false`; implement the minimal run-only override and pass tests.
-- [ ] Verify the real outgoing schema is exactly read; rerun both real frameworks under fresh run ID and require saved receipt verification.
+- [x] Reproduce outgoing schema without a model call; trace installed runtime/docs to the default Tool Search layer and implicit skills_read grant.
+- [x] Watch regression tests fail for absent run-only `tools.toolSearch: false` / skills_read denial; implement the overrides and pass tests.
+- [x] Verify the real outgoing schema is exactly read; rerun both real frameworks under fresh run ID and require saved receipt verification.
 
 ## Task 2: Warm repetitions and reconciliation
 
 **Files:** New `scripts/export_warm_replications.py`, tests; follow-up snapshot/notebook/report after collection.
 **Interface:** Reuse frozen `run_experiment(stage='warm')` through `scripts/run_notebook.py`; reuse numeric measurement/provenance helpers for each verified run.
 
-- [ ] Test incomplete/changed run rejection and exact three-run coverage; implement validated export and per-configuration median/range summaries.
+- [x] Test incomplete/changed run rejection and exact three-run coverage; implement validated export and per-configuration median/range summaries.
 - [ ] Run IDs `20261124-warm-repeat-1` / `20261124-warm-repeat-2`; rotate original five-engine order by one/two places, keep concurrency order C1,C2,C4 and one fresh engine process per block.
 - [ ] Reconcile frozen source/prompts/tasks/proof, runtime/model/kernel hashes, priming and request payloads, all 45 warm conditions/720 requests, telemetry and restoration. Retain cache state per condition.
 - [ ] Run suite and offline notebook QA; one fresh review, fix Important findings once, export/push separate numeric snapshot, update Obsidian without altering historical conclusions.
+
+Collection started November 24 at 19:17 UTC after the agent probe passed. Reporting code,119 unit tests and synthetic offline notebook/figure QA pass. One independent review found no Critical, Important or actionable Minor findings; actual three-run export/publication remains gated on completion of both new warm runs.

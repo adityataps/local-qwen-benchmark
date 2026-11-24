@@ -36,15 +36,17 @@ def checkpoint(path,state,**updates):
 def digest_file(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def snapshot_paths(snapshot):
+def snapshot_paths(snapshot,files=None):
+    files=SNAPSHOT_FILES if files is None else files
     entries=list(snapshot.iterdir())
-    if {p.name for p in entries}!=set(SNAPSHOT_FILES) or any(not p.is_file() or p.is_symlink() for p in entries):
+    if {p.name for p in entries}!=set(files) or any(not p.is_file() or p.is_symlink() for p in entries):
         raise RuntimeError('Snapshot must contain exactly the approved generated files')
-    return [snapshot/name for name in SNAPSHOT_FILES]
+    return [snapshot/name for name in files]
 
 
-def allowed_paths():
-    return {'README.md','results/README.md'}|{'results/'+SNAPSHOT+'/'+name for name in SNAPSHOT_FILES}
+def allowed_paths(snapshot=None,files=None):
+    snapshot=SNAPSHOT if snapshot is None else snapshot;files=SNAPSHOT_FILES if files is None else files
+    return {'README.md','results/README.md'}|{'results/'+snapshot+'/'+name for name in files}
 
 
 def dirty_paths(repo):
@@ -54,11 +56,12 @@ def dirty_paths(repo):
     return paths
 
 
-def verify_generated(repo,state):
+def verify_generated(repo,state,snapshot=None,files=None):
+    snapshot=SNAPSHOT if snapshot is None else snapshot
     expected=state.get('generated_files',{})
-    if set(expected)!=allowed_paths():raise RuntimeError('Generated artifact identity is incomplete')
-    snapshot_paths(repo/'results'/SNAPSHOT)
-    if dirty_paths(repo)-allowed_paths():raise RuntimeError('Publishing checkout contains unrelated edits')
+    if set(expected)!=allowed_paths(snapshot,files):raise RuntimeError('Generated artifact identity is incomplete')
+    snapshot_paths(repo/'results'/snapshot,files)
+    if dirty_paths(repo)-allowed_paths(snapshot,files):raise RuntimeError('Publishing checkout contains unrelated edits')
     for name,expected_hash in expected.items():
         path=repo/name
         if not path.is_file() or path.is_symlink() or digest_file(path)!=expected_hash:
@@ -70,8 +73,8 @@ def git_blob(repo,commit,name):
     return result.stdout
 
 
-def commit_artifacts(repo,state,status_path):
-    verify_generated(repo,state)
+def commit_artifacts(repo,state,status_path,snapshot=None,files=None):
+    verify_generated(repo,state,snapshot,files)
     head=command(['git','rev-parse','HEAD'],repo)
     if state.get('result_commit'):
         if head!=state['result_commit']:raise RuntimeError('Publishing HEAD changed after the recorded result commit')
@@ -80,14 +83,14 @@ def commit_artifacts(repo,state,status_path):
     if head!=base:
         # Recover a commit that succeeded just before the checkpoint write failed.
         changed=set(command(['git','diff','--name-only',base,head],repo).splitlines())
-        if command(['git','rev-parse','HEAD^'],repo)!=base or not changed<=allowed_paths():
+        if command(['git','rev-parse','HEAD^'],repo)!=base or not changed<=allowed_paths(snapshot,files):
             raise RuntimeError('Publishing history changed outside this result transaction')
         for name,expected in state['generated_files'].items():
             if hashlib.sha256(git_blob(repo,head,name)).hexdigest()!=expected:raise RuntimeError('Committed artifact differs from its recorded identity')
     else:
         command(['git','add','--',*sorted(state['generated_files'])],repo)
         staged=set(command(['git','diff','--cached','--name-only'],repo).splitlines())
-        if not staged<=allowed_paths():raise RuntimeError('Unexpected staged publication paths')
+        if not staged<=allowed_paths(snapshot,files):raise RuntimeError('Unexpected staged publication paths')
         command(['git','diff','--cached','--check'],repo)
         if staged:command(['git','commit','-m','Add completed five-configuration Qwen benchmark results'],repo)
         head=command(['git','rev-parse','HEAD'],repo)
@@ -95,7 +98,7 @@ def commit_artifacts(repo,state,status_path):
     return head
 
 
-def publish_commit(repo,state,status_path,expected_remote=REMOTE):
+def publish_commit(repo,state,status_path,expected_remote=REMOTE,branch='finish-comparison'):
     if command(['git','remote','get-url','origin'],repo)!=expected_remote:raise RuntimeError('Unexpected publication remote')
     head=command(['git','rev-parse','HEAD'],repo)
     if head!=state['result_commit']:raise RuntimeError('Publishing commit changed')
@@ -109,7 +112,7 @@ def publish_commit(repo,state,status_path,expected_remote=REMOTE):
         checkpoint(status_path,state,main_verified=True,commit=head,status='published')
         return head
     if state.get('main_verified'):raise RuntimeError('Remote main no longer contains the previously verified result commit')
-    command(['git','push','origin','HEAD:refs/heads/finish-comparison'],repo,env=env)
+    command(['git','push','origin','HEAD:refs/heads/'+branch],repo,env=env)
     checkpoint(status_path,state,branch_pushed=True,status='branch_pushed')
     command(['git','push','origin','HEAD:refs/heads/main'],repo,env=env)
     remote=command(['git','ls-remote','origin','refs/heads/main'],repo,env=env).split()[0]
