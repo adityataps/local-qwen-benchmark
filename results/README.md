@@ -1,5 +1,7 @@
 # Result snapshots
 
+**Start here:** the [plain-language results guide](../docs/guide/README.md) explains each trial, how to read the numbers, and what the results mean.
+
 - [Completed oMLX native-kernel comparison](2026-11-23-omlx-native-kernels/README.md): full cold-prefix matrix, matched singles/pairs, warm replay, quality and Claude grading.
 - [Completed metadata-repair smoke test](2026-11-23-omlx-mtp-repair/README.md): loader error fixed; draft acceptance reported zero.
 - [Incomplete four-engine run](2026-11-22-incomplete-four-engine/README.md): diagnostic partial data; original repetition/evaluation plan unfinished.

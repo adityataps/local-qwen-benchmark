@@ -34,17 +34,18 @@ class WarmFinalizationTest(unittest.TestCase):
     def test_vault_followup_preserves_original_history_and_is_idempotent(self):
         m=self.module()
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d);vault=root/'vault';post=vault/'Personal/Blog'/m.POST;post.mkdir(parents=True)
+            root=Path(d);vault=root/'vault';post=vault/'Personal/Blog'/m.POST;post.mkdir(parents=True);archive=post/'Archive';archive.mkdir()
             for name in [m.POST,'Qwen benchmark - Experiment results','Qwen benchmark - Research','Qwen benchmark - Remaining tests']:
-                (post/(name+'.md')).write_text("---\nstatus: research-draft\ncreated: '2026-11-21'\nmodified: '2026-11-21'\n---\n\nOriginal failed probe and first-run result remain.\n- [ ] Unrelated optional extension\n")
+                ((post if name==m.POST else archive)/(name+'.md')).write_text("---\nstatus: research-draft\ncreated: '2026-11-21'\nmodified: '2026-11-21'\n---\n\nOriginal failed probe and first-run result remain.\n- [ ] Unrelated optional extension\n")
             snapshot=root/'snapshot';snapshot.mkdir();(snapshot/'README.md').write_text('# Follow-up\n\nMeasured follow-up.\n\n![Plot](throughput.png)\n')
             (snapshot/'throughput.png').write_bytes(b'standalone chart')
             m.update_vault(vault,snapshot,root/'backup');m.update_vault(vault,snapshot,root/'backup')
             draft=(post/(m.POST+'.md')).read_text()
             self.assertIn('Original failed probe',draft);self.assertIn('status: research-draft',draft)
             self.assertIn('- [ ] Unrelated optional extension',draft)
-            self.assertEqual((post/(m.NOTE+'.md')).read_text().count('Measured follow-up.'),1)
-            self.assertIn('![[Qwen benchmark 2026-11-24 - warm-replication.png]]',(post/(m.NOTE+'.md')).read_text())
+            self.assertEqual((archive/(m.NOTE+'.md')).read_text().count('Measured follow-up.'),1)
+            self.assertEqual(list(post.glob('Qwen benchmark - *.md')),[])
+            self.assertIn('![[Qwen benchmark 2026-11-24 - warm-replication.png]]',(archive/(m.NOTE+'.md')).read_text())
 
     def test_verified_export_resumes_after_commit_checkpoint_loss_and_vault_interruption(self):
         import nbformat
@@ -95,6 +96,7 @@ class WarmFinalizationTest(unittest.TestCase):
             self.assertEqual(git('rev-list','--count','HEAD'),'3')
             self.assertEqual(calls[0],calls[1]);self.assertEqual(calls[1].read_text().count('<!-- benchmark-run: warm-replication-20261124 -->'),1)
             self.assertIn('Keep this.',(post/(m.POST+'.md')).read_text())
+            self.assertEqual(list(post.glob('Qwen benchmark - *.md')),[]);self.assertTrue((post/'Archive'/(m.NOTE+'.md')).is_file())
 
 
 if __name__=='__main__':unittest.main()
