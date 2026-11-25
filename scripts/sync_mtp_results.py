@@ -37,7 +37,7 @@ while time.monotonic()<deadline:
         report=root/'VALIDATION_REPORT.md'
         if final==[0,0] and report.exists() and '**Status: '+state['status']+'.**' in report.read_text():
             from qwen_bench.report import append_obsidian_report
-            note=Path.home()/'Local/Obsidian Vault/Personal/Blog/Two Agents, One Qwen - Batching vs MTP on a Mac Studio/Qwen benchmark - Experiment results.md'
+            note=Path.home()/'Local/Obsidian Vault/Personal/Blog/Two Agents, One Qwen - Batching vs MTP on a Mac Studio/Archive/Qwen benchmark - Experiment results.md'
             if note.exists():
                 for attempt in range(3):
                     try:

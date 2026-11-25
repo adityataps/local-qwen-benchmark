@@ -11,7 +11,7 @@ from qwen_bench.report import append_obsidian_report
 from scripts.build_warm_report import build,SNAPSHOT,FILES
 from scripts.export_warm_replications import export_runs,RUN_IDS
 from scripts.check_agent_integration import verify_saved_integration
-from scripts.finalize_followup import (POST,REMOTE,URL,checkpoint,digest_file,dirty_paths,git_blob,
+from scripts.finalize_followup import (POST,supporting_note,REMOTE,URL,checkpoint,digest_file,dirty_paths,git_blob,
     command,allowed_paths,verify_generated,snapshot_paths,commit_artifacts,publish_commit,edit_note)
 
 BRANCH='warm-replication-agent-fix'
@@ -43,14 +43,14 @@ def update_vault(vault,snapshot,backup):
     report=re.sub(r'!\[[^\]]*\]\(throughput\.png\)',lambda _:'![[%s]]'%name,(snapshot/'README.md').read_text())
     report=report.replace('(../2026-11-24-final-comparison/README.md)',f'({URL}/blob/main/results/2026-11-24-final-comparison/README.md)')
     converted=backup/'followup-report.md';converted.write_text(report)
-    final=folder/(NOTE+'.md')
+    final=supporting_note(folder,NOTE);final.parent.mkdir(parents=True,exist_ok=True)
     if not final.exists():
         day=datetime.now().astimezone().date().isoformat()
         with final.open('x') as f:f.write(f"---\ncreated: '{day}'\nmodified: '{day}'\ntags:\n  - blog\n  - llm\n  - benchmarks\nstatus: validated\ntype: experiment-results\n---\n\n# {NOTE}\n\nPost: [[{POST}]] · [Private repository]({URL})\n")
     append_obsidian_report(final,converted,'warm-replication-20261124',backup/'followup-note-before-export.md')
     marker='<!-- warm-followup: 20261124 -->'
     for filename in [POST,'Qwen benchmark - Experiment results','Qwen benchmark - Research','Qwen benchmark - Remaining tests']:
-        path=folder/(filename+'.md')
+        path=folder/(filename+'.md') if filename==POST else supporting_note(folder,filename)
         if path.exists():
             edit_note(path,lambda text:text if marker in text else text+'\n\n## Warm replication and actual-agent follow-up\n\n'+marker+'\n\n[['+NOTE+']] records three cache-enabled repetitions and the successful restricted Hermes/OpenClaw file-tool rerun. The original single-run and failed-probe observations remain historical evidence; broader toolsets and GUI deployment are separate extensions.\n',backup)
     return final

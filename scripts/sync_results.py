@@ -51,7 +51,7 @@ while time.monotonic()<deadline:
             with (root/'REPORT.md').open('a') as f: f.write('\n**Run incomplete:** '+state.get('error','pipeline failed')+'\n')
         else:
             from qwen_bench.report import append_obsidian_report
-            note=Path.home()/'Local/Obsidian Vault/Personal/Blog/Two Agents, One Qwen - Batching vs MTP on a Mac Studio/Qwen benchmark - Experiment results.md'
+            note=Path.home()/'Local/Obsidian Vault/Personal/Blog/Two Agents, One Qwen - Batching vs MTP on a Mac Studio/Archive/Qwen benchmark - Experiment results.md'
             if note.exists() and (root/'REPORT.md').exists():
                 for attempt in range(3):
                     try:

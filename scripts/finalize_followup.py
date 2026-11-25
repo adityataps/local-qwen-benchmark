@@ -19,6 +19,12 @@ from qwen_bench.report import append_obsidian_report
 
 POST='Two Agents, One Qwen - Batching vs MTP on a Mac Studio'
 FINAL='Qwen benchmark - Final comparison'
+ARCHIVE='Archive'
+
+
+def supporting_note(folder: Path, name: str) -> Path:
+    return folder / ARCHIVE / (name + '.md')
+
 SNAPSHOT='2026-11-24-final-comparison'
 MAIN='20261124-final-main';WARM='20261124-final-warm'
 REMOTE='git@github.com:adityataps/local-qwen-benchmark.git'
@@ -171,7 +177,7 @@ def update_vault(vault,snapshot,backup,integration_passed):
         if not destination.exists():shutil.copy2(image,destination)
         report=re.sub(r'!\[[^\]]*\]\('+re.escape(filename)+r'\)',lambda _: '![[%s]]'%name,report)
     converted=backup/'final-report-for-vault.md';converted.write_text(report)
-    final=folder/(FINAL+'.md')
+    final=supporting_note(folder,FINAL);final.parent.mkdir(parents=True,exist_ok=True)
     if not final.exists():
         day=datetime.now().astimezone().date().isoformat()
         with final.open('x') as f:f.write(f'---\ncreated: \'{day}\'\nmodified: \'{day}\'\ntags:\n  - blog\n  - llm\n  - benchmarks\nstatus: validated\ntype: experiment-results\n---\n\n# {FINAL}\n\nPost: [[{POST}]] · [Private repository]({URL})\n')
@@ -184,7 +190,7 @@ def update_vault(vault,snapshot,backup,integration_passed):
         if link not in text:text+='\n\n## Latest matched comparison\n\n'+link+'\n'
         return text
     edit_note(folder/(POST+'.md'),draft,backup)
-    results=folder/'Qwen benchmark - Experiment results.md'
+    results=supporting_note(folder,'Qwen benchmark - Experiment results')
     if results.exists():
         marker='<!-- final-report-link: '+MAIN+' -->'
         def result_link(text):
@@ -192,7 +198,7 @@ def update_vault(vault,snapshot,backup,integration_passed):
             text=text.replace('The broader three-engine study remains unfinished.','The final matched comparison is complete; see '+link+'.')
             return text if marker in text else text+'\n\n## Final matched comparison\n\n'+marker+'\n\n'+link+f' · [Numeric snapshot and figures]({URL}/tree/main/results/{SNAPSHOT})\n'
         edit_note(results,result_link,backup)
-    remaining=folder/'Qwen benchmark - Remaining tests.md'
+    remaining=supporting_note(folder,'Qwen benchmark - Remaining tests')
     if remaining.exists():
         def completed(text):
             marker='<!-- final-completion: '+MAIN+' -->'
@@ -223,7 +229,7 @@ def update_vault(vault,snapshot,backup,integration_passed):
             text+='\n'+marker+'\n\nFinal result: '+link+'. No alternate checkpoint was needed. The separate restricted file-tool integration '+('passed' if integration_passed else 'did not fully pass')+'; full-workspace, GUI and broader-tool validation remain optional.\n'
             return text
         edit_note(remaining,completed,backup)
-    research=folder/'Qwen benchmark - Research.md'
+    research=supporting_note(folder,'Qwen benchmark - Research')
     if research.exists():
         marker='<!-- final-research: '+MAIN+' -->'
         edit_note(research,lambda text:text if marker in text else text+'\n\n## Final matched comparison — November 24, 2026\n\n'+marker+'\n\n'+link+' records the completed post-template cold matrix, separate cache-enabled replay and answer evaluation. The earlier pilot, zero-acceptance and metadata-repair passages above are preserved as historical investigation. The norm convention was repaired without changing tensor files.\n',backup)

@@ -137,34 +137,36 @@ class FinalizeFollowupTest(unittest.TestCase):
                 self.assertEqual(calls[0],calls[1])
                 self.assertEqual(calls[1].read_text().count('Evidence.'),1)
                 self.assertIn('Keep my prose.',(post/(m.POST+'.md')).read_text())
+                self.assertEqual(list(post.glob('Qwen benchmark - *.md')),[]);self.assertTrue((post/'Archive'/(m.FINAL+'.md')).is_file())
 
     def test_vault_export_preserves_draft_and_is_idempotent(self):
         m=self.module()
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);vault=root/'vault';post=vault/'Personal/Blog'/m.POST
-            post.mkdir(parents=True);snapshot=root/'snapshot';snapshot.mkdir();backup=root/'backup'
+            post.mkdir(parents=True);archive=post/'Archive';archive.mkdir();snapshot=root/'snapshot';snapshot.mkdir();backup=root/'backup'
             (snapshot/'README.md').write_text('# Final evidence\n\nNumeric comparison.\n')
             draft=post/(m.POST+'.md');original="---\ncreated: '2026-11-21'\nmodified: '2026-11-21'\nstatus: research-draft\n---\n\nUser draft stays.\n"
             draft.write_text(original)
-            (post/'Qwen benchmark - Experiment results.md').write_text('# Results\n\nOld observations stay.\n')
+            (archive/'Qwen benchmark - Experiment results.md').write_text('# Results\n\nOld observations stay.\n')
             (snapshot/'provenance.json').write_text(json.dumps({'timing_and_restoration_verified':True}))
             (snapshot/'measurements.json').write_text(json.dumps({'trials':[{'condition':'warm-throughput-mtplx-ar-c1','cache_state':'cold'}]}))
-            (post/'Qwen benchmark - Remaining tests.md').write_text('# Remaining\n\nPilot history stays.\n- [ ] Finish five matched repetitions of the singleton and pair cases.\n- [ ] Unrelated user task\n- [ ] If isolation cannot be achieved, document limitation.\n- [ ] Run the separate warm-prefix chat replay with verified reuse.\n\n## Optional deployment checks\n\n- [ ] Higher concurrency\n')
-            (post/'Qwen benchmark - Research.md').write_text('# Research\n\nOld investigation stays.\n')
+            (archive/'Qwen benchmark - Remaining tests.md').write_text('# Remaining\n\nPilot history stays.\n- [ ] Finish five matched repetitions of the singleton and pair cases.\n- [ ] Unrelated user task\n- [ ] If isolation cannot be achieved, document limitation.\n- [ ] Run the separate warm-prefix chat replay with verified reuse.\n\n## Optional deployment checks\n\n- [ ] Higher concurrency\n')
+            (archive/'Qwen benchmark - Research.md').write_text('# Research\n\nOld investigation stays.\n')
             m.update_vault(vault,snapshot,backup,True)
             m.update_vault(vault,snapshot,backup,True)
             self.assertIn('User draft stays.',draft.read_text())
             self.assertIn('status: research-draft',draft.read_text())
             self.assertIn("created: '2026-11-21'",draft.read_text())
-            self.assertEqual((post/(m.FINAL+'.md')).read_text().count('Numeric comparison.'),1)
+            self.assertEqual((archive/(m.FINAL+'.md')).read_text().count('Numeric comparison.'),1)
             self.assertEqual((backup/draft.name).read_text(),original)
-            plan=(post/'Qwen benchmark - Remaining tests.md').read_text()
+            self.assertEqual(list(post.glob('Qwen benchmark - *.md')),[])
+            plan=(archive/'Qwen benchmark - Remaining tests.md').read_text()
             self.assertIn('- [x] Finish five matched repetitions',plan);self.assertIn('- [ ] Higher concurrency',plan)
             self.assertIn('- [ ] Unrelated user task',plan)
             self.assertNotIn('- [x] If isolation cannot',plan)
             self.assertNotIn('- [x] Run the separate warm-prefix chat replay with verified reuse',plan)
             self.assertIn('Pilot history stays.',plan)
-            research=(post/'Qwen benchmark - Research.md').read_text()
+            research=(archive/'Qwen benchmark - Research.md').read_text()
             self.assertIn('Old investigation stays.',research);self.assertIn(m.FINAL,research)
 
 
