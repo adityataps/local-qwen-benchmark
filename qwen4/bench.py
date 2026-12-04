@@ -160,19 +160,27 @@ def main():
     effort = a.effort_on if a.thinking == "on" else a.effort_off
     cell_tag = uuid.uuid4().hex[:8]
 
-    def body(messages, max_tokens):
-        return {"model": a.model, "messages": messages, "tools": spec["tools"], "tool_choice": "auto",
+    def body(messages, max_tokens, tools=None):
+        return {"model": a.model, "messages": messages, "tools": tools or spec["tools"], "tool_choice": "auto",
                 "stream": True, "stream_options": {"include_usage": True}, "temperature": 0,
                 "max_tokens": max_tokens, "max_completion_tokens": max_tokens, "reasoning_effort": effort}
 
     def prepare(job):
+        """Returns (messages, tools, headers). Cold: a unique tag goes into the FIRST TOOL's description
+        as well as the system prompt, because Qwen4's template renders the tool block (~3.4K tokens)
+        before the system text; tagging only the system prompt left that block shareable."""
         msgs = json.loads(json.dumps(job["messages"]))
-        if a.cache == "cold":  # unique first tokens -> no prefix can match
-            msgs[0]["content"] = f"[bench-nonce {uuid.uuid4().hex}]\n" + msgs[0]["content"]
+        tools = None
+        if a.cache == "cold":
+            nonce = uuid.uuid4().hex
+            msgs[0]["content"] = f"[bench-nonce {nonce}]\n" + msgs[0]["content"]
+            tools = json.loads(json.dumps(spec["tools"]))
+            fn = tools[0]["function"]
+            fn["description"] = f"[bench-nonce {nonce}] " + (fn.get("description") or "")
             sid = f"bench-cold-{uuid.uuid4().hex[:12]}"
         else:
             sid = f"bench-{cell_tag}-{job['session']}"
-        return msgs, {"x-session-affinity": sid, "session_id": sid}
+        return msgs, tools, {"x-session-affinity": sid, "session_id": sid}
 
     if a.warmup:
         stream_chat(a.base_url, body([{"role": "user", "content": "Say hi."}], 8), {})
@@ -182,9 +190,9 @@ def main():
         for job in jobs:
             if job["session"] in primed:
                 continue
-            msgs, hdr = prepare(job)
+            msgs, tools, hdr = prepare(job)
             prefix = msgs[: job["prefix_messages"]] + [{"role": "user", "content": "Reply with OK."}]
-            p = stream_chat(a.base_url, body(prefix, 1), hdr)
+            p = stream_chat(a.base_url, body(prefix, 1, tools), hdr)
             primed.add(job["session"])
             print(f"  primed {job['session']}: {p['t_done'] - p['t_send']:.1f}s" + (f" ERROR {p['error']}" if p["error"] else ""))
 
@@ -195,6 +203,8 @@ def main():
         q.put((i, job))
     results = []
     lock = threading.Lock()
+    live = open(out / "progress.jsonl", "w")  # one line per finished request, for status.py
+    live.write(json.dumps({"event": "start", "t": time.time(), "jobs": len(jobs)}) + "\n"); live.flush()
 
     def worker():
         while True:
@@ -202,14 +212,15 @@ def main():
                 i, job = q.get_nowait()
             except queue.Empty:
                 return
-            msgs, hdr = prepare(job)
-            r = stream_chat(a.base_url, body(msgs, a.max_tokens), hdr)
+            msgs, tools, hdr = prepare(job)
+            r = stream_chat(a.base_url, body(msgs, a.max_tokens, tools), hdr)
             rec = {"cell": cell, "order": i, "job": job["id"], "session": job["session"], "size": job["size"],
                    "t_send": r["t_send"], "t_done": r["t_done"], "finish_reason": r["finish_reason"],
                    "tool_calls": r["tool_calls"], "error": r["error"], **metrics(r),
                    "reasoning_text": r["reasoning"], "content_text": r["content"]}
             with lock:
                 results.append(rec)
+                live.write(json.dumps({k: v for k, v in rec.items() if not k.endswith("_text")}) + "\n"); live.flush()
             flag = f" ERROR {r['error']}" if r["error"] else ""
             print(f"  {job['id']:<5} ttft {rec['ttft_s'] or 0:6.2f}s  decode {rec['decode_tps'] or 0:6.1f} tok/s  "
                   f"out {rec['completion_tokens']:>4}  cached {rec['cached_tokens']}{flag}")
