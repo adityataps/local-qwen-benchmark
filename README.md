@@ -2,6 +2,8 @@
 
 **Start here:** the [plain-language results guide](docs/guide/README.md) explains each trial, how to read the numbers, and what the results mean.
 
+**Follow-up (Dec 2026):** the [Qwen4 serving experiment](qwen4/README.md) compares an Ollama baseline with oMLX MTP on and off, and with batching, for OpenClaw. It's in progress and self-contained in `qwen4/`.
+
 Measurements of local Qwen serving on a 128 GiB M4 Max Mac Studio, using captured Hermes and OpenClaw prompt envelopes. The harness measures first-token latency, decoding speed, request throughput, cache reuse and answer quality.
 
 **Completed:** the [five-configuration matched comparison](results/2026-11-24-final-comparison/README.md), cold/cache-enabled replay, answer evaluation, and a productive MTP norm-convention diagnostic. Historical studies and the restricted actual-agent integration outcome remain separately labelled.
