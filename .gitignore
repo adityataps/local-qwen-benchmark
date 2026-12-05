@@ -34,3 +34,6 @@ MTP_STATUS.md
 *.dylib
 .idea/
 .DS_Store
+
+# Phase 5: fixtures include a copy of the oMLX source and the answer key; rebuild with phase5/make_fixtures.py
+qwen4/phase5/fixtures/
