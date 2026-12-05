@@ -21,6 +21,8 @@ Q = HERE.parent
 FIX = HERE / "fixtures"
 TASKS = json.loads((HERE / "tasks.json").read_text())
 HERMES_DB = Path.home() / ".hermes/profiles/qwen4bench/state.db"
+GW_DIR = Path.home() / ".openclaw-qwen4bench"          # OpenClaw bench profile (openclaw_gw_profile.py)
+GW_CWD = Q / "runs/phase5/gw-cwd"                       # the bench gateway agent's fixed working directory
 TIMEOUT = 600
 
 
@@ -54,6 +56,40 @@ def run_openclaw(prompt, work, out, a):
             "input": u.get("input"), "cache_read": u.get("cacheRead"), "output": u.get("output"),
             "reasoning": u.get("reasoningTokens"), "tool_calls": ts.get("calls"), "tool_failures": ts.get("failures"),
             "tools": ts.get("tools")}
+
+
+def run_openclaw_gw(prompt, work, out, a):
+    """OpenClaw through a running bench gateway (`openclaw --profile qwen4bench gateway run`), new session per run."""
+    import uuid
+    cmd = ["openclaw", "--profile", "qwen4bench", "agent", "--agent", "main", "--session-id", str(uuid.uuid4()),
+           "--thinking", "medium", "--timeout", str(TIMEOUT), "--json", "-m", prompt]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT + 60, cwd="/tmp")
+    (out / "agent.json").write_text(p.stdout); (out / "agent.err").write_text(p.stderr)
+    t = p.stdout
+    try:
+        d = json.loads(t[t.find("{"):t.rfind("}") + 1])
+    except ValueError:
+        return {"rc": p.returncode, "final": "", "error": "no JSON output"}
+    r = d.get("result") if isinstance(d.get("result"), dict) else d
+    meta = r.get("meta") or {}
+    am = meta.get("agentMeta") or {}
+    u = am.get("usage") or r.get("usage") or {}
+    pay = r.get("payloads") or []
+    final = r.get("final") or "\n".join(x.get("text") or "" for x in pay if isinstance(x, dict))
+    ts = r.get("toolSummary") or meta.get("toolSummary") or {}
+    return {"rc": p.returncode, "final": final, "ok": d.get("status", "ok") in ("ok", "completed"), "status": d.get("status"),
+            "provider": am.get("provider") or r.get("provider"), "model": am.get("model") or r.get("model"),
+            "model_calls": r.get("assistantTurns") or am.get("assistantTurns"), "input": u.get("input"),
+            "cache_read": u.get("cacheRead"), "output": u.get("output"), "reasoning": u.get("reasoningTokens"),
+            "tool_calls": ts.get("calls"), "tool_failures": ts.get("failures"), "tools": ts.get("tools")}
+
+
+def reset_gw(fixture):
+    """Fresh copy of the fixture in the gateway's working dir, and the bench workspace back to its seed."""
+    for d, src in ((GW_CWD, FIX / fixture), (GW_DIR / "workspace", GW_DIR / "workspace-seed")):
+        if d.exists():
+            shutil.rmtree(d)
+        shutil.copytree(src, d)
 
 
 def hermes_tools(session_id):
@@ -113,13 +149,20 @@ def one(agent, task_id, prompt, fixture, rep, a, root):
     if out.exists():
         shutil.rmtree(out)
     work = out / "work"
-    shutil.copytree(FIX / fixture, work)
+    runner = {"hermes": run_hermes, "openclaw": run_openclaw, "openclaw-gw": run_openclaw_gw}[agent]
+    out.mkdir(parents=True)
+    if agent == "openclaw-gw":
+        reset_gw(fixture)
+    else:
+        shutil.copytree(FIX / fixture, work)
     t0 = time.time()
     try:
-        r = (run_hermes if agent == "hermes" else run_openclaw)(prompt, work, out, a)
+        r = runner(prompt, GW_CWD if agent == "openclaw-gw" else work, out, a)
     except subprocess.TimeoutExpired:
         r = {"rc": "timeout", "final": ""}
     t1 = time.time()
+    if agent == "openclaw-gw":
+        shutil.copytree(GW_CWD, work, ignore=shutil.ignore_patterns("__pycache__"))
     (out / "answer.txt").write_text(r.get("final") or "")
     verdict = {"pass": None, "why": "warm-up (not scored)"}
     if task_id != "warmup":

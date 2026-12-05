@@ -1,8 +1,9 @@
 #!/bin/bash
 # Take production down for a test window and bring it back.
 #
-#   ops.sh down              suspend the OpenClaw gateway (drains active work first), stop the
-#                            Hermes gateway, wait for prod oMLX to go idle, stop prod oMLX
+#   ops.sh down [hours]      suspend the OpenClaw gateway (drains active work first), stop the
+#                            Hermes gateway, wait for prod oMLX to go idle, stop prod oMLX, and arm
+#                            the watchdog (default 5 h)
 #   ops.sh up                stop test servers, restore prod oMLX (:8002), Hermes, resume OpenClaw
 #   ops.sh status            show what is running
 #   ops.sh renew             re-issue the OpenClaw suspension lease (the renewer calls this)
@@ -17,12 +18,15 @@ U="gui/$(id -u)"            # prod oMLX lives in the GUI domain
 HU="user/$(id -u)"          # the Hermes gateway runs in the user (Background) domain
 PROD_LABEL=com.homelab.omlx;    PROD_PLIST="$HOME/Library/LaunchAgents/$PROD_LABEL.plist"
 HERMES_LABEL=ai.hermes.gateway; HERMES_PLIST="$HOME/Library/LaunchAgents/$HERMES_LABEL.plist"
-PROD_LOG="$HOME/.local/share/llm-serving-trial/omlx-084/prod/logs/server.err.log"
+PROD_LOG="$(plutil -extract StandardErrorPath raw "$PROD_PLIST" 2>/dev/null)"  # follows whichever prod build the plist runs
 RT="$HOME/.openclaw/runtime/current"
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 oc() { (cd /tmp && NO_COLOR=1 "$RT/bin/bun" "$RT/lib/node_modules/openclaw/openclaw.mjs" "$@"); }
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 loaded() { launchctl print "$1" >/dev/null 2>&1; }  # arg: domain/label
+hermes_domain() {  # the launchd domain the Hermes gateway is loaded in, if any: the hermes CLI can
+  for d in "$HU" "$U"; do loaded "$d/$HERMES_LABEL" && { echo "$d"; return 0; }; done; return 1  # re-register it under gui/
+}
 prod_healthy() { curl -s -m 5 http://127.0.0.1:8002/v1/models | grep -q '"id"'; }
 
 stop_port() {  # kill whatever listens on a port (test servers only: 8003 oMLX, 11434 Ollama)
@@ -60,12 +64,13 @@ down)
     || log "WARNING: OpenClaw suspend gave no id: $(head -c 300 "$ST/openclaw-suspend.json")"
   nohup bash -c "while [ -f '$ST/window-open' ]; do sleep 45; [ -f '$ST/window-open' ] && '$0' renew; done" >/dev/null 2>&1 &
   log "OpenClaw suspension renewer started (pid $!)"
-  if loaded "$HU/$HERMES_LABEL"; then launchctl bootout "$HU/$HERMES_LABEL" 2>>"$LOG"; log "Hermes gateway stopped"; fi
+  for _ in 1 2 3; do hd="$(hermes_domain)" || break; launchctl bootout "$hd/$HERMES_LABEL" 2>>"$LOG"; log "Hermes gateway stopped ($hd)"; sleep 1; done
   for _ in $(seq 1 20); do  # prod log quiet for 60 s = nothing in flight
-    idle=$(( $(date +%s) - $(stat -f %m "$PROD_LOG") )); [ "$idle" -ge 60 ] && break
+    idle=$(( $(date +%s) - $(stat -f %m "$PROD_LOG" 2>/dev/null || echo 0) )); [ "$idle" -ge 60 ] && break
     log "prod oMLX busy (log written ${idle}s ago); waiting"; sleep 15
   done
   if loaded "$U/$PROD_LABEL"; then launchctl bootout "$U/$PROD_LABEL" 2>>"$LOG"; log "prod oMLX stopped"; fi
+  "$0" watchdog "${2:-5}"
   sleep 10; "$0" status ;;
 up)
   log "== up"
@@ -73,7 +78,7 @@ up)
   loaded "$U/$PROD_LABEL" || { launchctl bootstrap "$U" "$PROD_PLIST" 2>>"$LOG"; log "prod oMLX bootstrapped"; }
   for _ in $(seq 1 60); do prod_healthy && break; sleep 5; done
   prod_healthy && log "prod oMLX healthy on :8002" || log "ERROR: prod oMLX not healthy after 5 min"
-  loaded "$HU/$HERMES_LABEL" || { launchctl bootstrap "$HU" "$HERMES_PLIST" 2>>"$LOG"; log "Hermes gateway started"; }
+  hermes_domain >/dev/null || { launchctl bootstrap "$HU" "$HERMES_PLIST" 2>>"$LOG"; log "Hermes gateway started"; }
   rm -f "$ST/window-open"   # stops the renewer before we resume
   if [ -s "$ST/openclaw-suspension-ids" ]; then
     ok=1
@@ -97,7 +102,7 @@ watchdog)
   log "watchdog armed: restores prod at $(date -r $deadline '+%F %T') unless 'up' runs first (pid $!)" ;;
 status)
   echo "prod oMLX   : $(loaded $U/$PROD_LABEL && echo loaded || echo stopped), $(prod_healthy && echo 'healthy on :8002' || echo 'no answer on :8002')"
-  echo "Hermes gw   : $(loaded $HU/$HERMES_LABEL && echo running || echo stopped)"
+  echo "Hermes gw   : $(hd="$(hermes_domain)" && echo "running ($hd)" || echo stopped)"
   echo "OpenClaw gw : $([ -s "$ST/openclaw-suspension-ids" ] && echo "suspended by ops.sh (lease expires $(cat "$ST/openclaw-expires" 2>/dev/null))" || echo 'not suspended by ops.sh')"
   echo "test :8003  : $(lsof -tiTCP:8003 -sTCP:LISTEN >/dev/null 2>&1 && echo listening || echo free)"
   echo "ollama      : $(lsof -tiTCP:11434 -sTCP:LISTEN >/dev/null 2>&1 && echo listening || echo free)"
