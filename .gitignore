@@ -3,6 +3,7 @@ __pycache__/
 .superpowers/
 private/
 runs/
+qwen4/logs/
 .env
 .ipynb_checkpoints/
 *-executed.ipynb

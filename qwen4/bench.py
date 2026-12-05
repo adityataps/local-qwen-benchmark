@@ -17,7 +17,7 @@ Cold cells put a random tag at the very start of the system prompt (and a fresh 
 so nothing can match the prefix cache; `cached_tokens` in the results proves it.
 Stdlib only, so it runs with any python3.
 """
-import argparse, json, queue, re, subprocess, threading, time, urllib.request, uuid
+import hashlib, argparse, json, queue, re, subprocess, threading, time, urllib.request, uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -150,6 +150,8 @@ def main():
     ap.add_argument("--warmup", action="store_true", help="send one short unmeasured request first")
     ap.add_argument("--out", required=True)
     ap.add_argument("--server-log", help="oMLX server log: adds MTP acceptance for this cell's time window")
+    ap.add_argument("--turn-salt", help="warm cells: derive each job's turn tag from this salt instead of at random, "
+                    "so every runtime gets byte-identical prompts (repetitions use different salts)")
     a = ap.parse_args()
 
     spec = json.loads(Path(a.jobs).read_text())
@@ -183,7 +185,9 @@ def main():
             # of the new turn stops a later cell reusing an earlier cell's identical full prompt, which made
             # some warm cells ~100% cached (exact repeat) and others prefix-only, depending on run order.
             p = job["prefix_messages"]
-            msgs[p]["content"] = f"[turn {uuid.uuid4().hex[:8]}] " + msgs[p]["content"]
+            tag = (hashlib.sha256(f"{a.turn_salt}|{job['id']}".encode()).hexdigest()[:8] if a.turn_salt
+                   else uuid.uuid4().hex[:8])
+            msgs[p]["content"] = f"[turn {tag}] " + msgs[p]["content"]
             sid = f"bench-{cell_tag}-{job['session']}"
         return msgs, tools, {"x-session-affinity": sid, "session_id": sid}
 
