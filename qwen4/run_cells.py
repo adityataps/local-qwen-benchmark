@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--effort-off", default="off", help="reasoning_effort for thinking off (Ollama: none)")
     ap.add_argument("--seed", type=int, default=20261204)
     ap.add_argument("--only", help="comma list of cells to run, e.g. c1-warm-thinkon (reruns)")
+    ap.add_argument("--jobs", help="job file for bench.py (default private/jobs.json = OpenClaw; private/jobs-hermes.json = Hermes)")
     ap.add_argument("--turn-salt", help="passed to bench.py as <salt>-<cell>: identical warm prompts across runtimes")
     a = ap.parse_args()
 
@@ -56,6 +57,8 @@ def main():
                "--label", a.label, "--concurrency", str(c), "--cache", cache, "--thinking", th, "--out", str(out), "--effort-off", a.effort_off]
         if a.server_log:
             cmd += ["--server-log", a.server_log]
+        if a.jobs:
+            cmd += ["--jobs", a.jobs]
         if a.turn_salt:
             cmd += ["--turn-salt", f"{a.turn_salt}-{name((c, cache, th))}"]
         if i == 1:
