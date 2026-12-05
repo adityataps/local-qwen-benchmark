@@ -1,0 +1,29 @@
+
+total tok/s   (r1 / r2 / r3; * = first cell after server start)
+cell                                ollama-baseline                      omlx-mtp-off                       omlx-mtp-on
+c1-warm-thinkon                 76* / 87 / 79  [83]              90* / 98 / 90*  [98]           110 / 112 / 100*  [111]
+c2-warm-thinkon              109 / 83* / 103  [106]           133 / 116* / 133  [133]          110* / 109* / 125  [125]
+c4-warm-thinkon              140 / 114 / 90*  [127]            169 / 167 / 168  [168]            160 / 163 / 160  [161]
+
+per-request decode tok/s   (r1 / r2 / r3; * = first cell after server start)
+cell                                ollama-baseline                      omlx-mtp-off                       omlx-mtp-on
+c1-warm-thinkon                 93* / 94 / 95  [94]          108* / 108 / 108*  [108]           122 / 124 / 122*  [123]
+c2-warm-thinkon                 58 / 58* / 60  [59]               76 / 72* / 76  [76]              67* / 67* / 71  [71]
+c4-warm-thinkon                 37 / 32 / 30*  [34]                48 / 47 / 46  [47]                44 / 45 / 45  [44]
+
+TTFT p50 s   (r1 / r2 / r3; * = first cell after server start)
+cell                                ollama-baseline                      omlx-mtp-off                       omlx-mtp-on
+c1-warm-thinkon         0.29* / 0.29 / 0.29  [0.29]      0.50* / 0.45 / 0.50*  [0.45]       0.46 / 0.46 / 0.50*  [0.46]
+c2-warm-thinkon         0.34 / 1.86* / 0.33  [0.34]       0.91 / 0.70* / 0.91  [0.91]      0.70* / 0.72* / 0.95  [0.95]
+c4-warm-thinkon         0.40 / 0.42 / 5.56*  [0.41]        1.35 / 1.38 / 1.00  [1.25]        1.01 / 1.02 / 1.00  [1.01]
+
+cached   (r1 / r2 / r3; * = first cell after server start)
+cell                                ollama-baseline                      omlx-mtp-off                       omlx-mtp-on
+c1-warm-thinkon         0.95* / 0.99 / 0.96  [0.98]      0.97* / 0.99 / 0.97*  [0.99]       0.99 / 0.99 / 0.97*  [0.99]
+c2-warm-thinkon         0.99 / 0.93* / 0.98  [0.99]       0.99 / 0.97* / 0.99  [0.99]      0.97* / 0.97* / 0.99  [0.99]
+c4-warm-thinkon         0.99 / 0.96 / 0.91*  [0.98]        0.99 / 0.99 / 0.99  [0.99]        0.99 / 0.99 / 0.99  [0.99]
+
+[ ] = mean excluding first-cell runs
+MTP acceptance (MTP on): {'c1-warm-thinkon': '0.70 / 0.71 / 0.70', 'c2-warm-thinkon': '0.69 / 0.71 / 0.65', 'c4-warm-thinkon': '0.62 / 0.50 / 0.64'}
+peak wired GiB: {'ollama-baseline': 37.9, 'omlx-mtp-off': 44.4, 'omlx-mtp-on': 45.5}
+errors: 0  cells: 27

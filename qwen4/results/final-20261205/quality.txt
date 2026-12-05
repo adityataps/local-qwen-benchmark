@@ -1,0 +1,22 @@
+324 replies from runs/final-20261205
+
+runtime          cell                n err tools empty th-only think% rep p50 rep max  flagged
+ollama-baseline  c1-warm-thinkon    36   0     0     0       7    18%   0.000   0.000  -
+ollama-baseline  c2-warm-thinkon    36   0     0     0       3    17%   0.000   0.000  -
+ollama-baseline  c4-warm-thinkon    36   0     0     0       4    15%   0.000   0.000  -
+omlx-mtp-off     c1-warm-thinkon    36   0     0     0       3    12%   0.000   0.000  -
+omlx-mtp-off     c2-warm-thinkon    36   0     0     0       3    12%   0.000   0.000  -
+omlx-mtp-off     c4-warm-thinkon    36   0     0     0       5    12%   0.000   0.000  -
+omlx-mtp-on      c1-warm-thinkon    36   0     0     0       3    12%   0.000   0.000  -
+omlx-mtp-on      c2-warm-thinkon    36   0     0     0       3    12%   0.000   0.004  -
+omlx-mtp-on      c4-warm-thinkon    36   0     0     0       2    12%   0.000   0.000  -
+
+MTP on vs off (same rep, same job, same cell):
+  c1-warm-thinkon   content_text    identical 27/33, words agreed before first difference: median 100%
+  c1-warm-thinkon   reasoning_text  identical 32/36, words agreed before first difference: median 100%
+  c2-warm-thinkon   content_text    identical 4/33, words agreed before first difference: median 7%
+  c2-warm-thinkon   reasoning_text  identical 14/36, words agreed before first difference: median 80%
+  c4-warm-thinkon   content_text    identical 0/35, words agreed before first difference: median 3%
+  c4-warm-thinkon   reasoning_text  identical 7/36, words agreed before first difference: median 44%
+
+GATE: PASS (no errors, tool calls, empty answers or looping)

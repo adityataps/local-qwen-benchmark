@@ -1,0 +1,13 @@
+Hermes sessions on http://127.0.0.1:8002/v1 since 2026-11-25: 12, model calls: 1128
+
+source    sessions  calls mean prompt cached mean out mean think
+discord          2    593       49448    88%      653        420
+desktop          6    530       50026    78%     1287        978
+oneshot          4      5       12348    20%       80         54
+
+per-call prompt (session means, weighted by calls): p10 47918  p50 50257  p90 53391  max 53391
+
+model calls with timing: 1390 (tool-call turns 91%)
+call duration s: p10 0.0  p50 9.4  p90 94.1  max 545.2
+Hermes alone, share of busy time at each concurrency: {1: '85.1%', 2: '14.9%'}
+Hermes + OpenClaw on the shared server (11-27 to 12-04, 2209 calls): {1: '87.9%', 2: '8.3%', 3: '1.7%', 4: '1.3%', 5: '0.8%'}

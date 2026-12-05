@@ -1,0 +1,14 @@
+OpenClaw all requests to omlx-macstudio since 2026-11-27: 1392
+by agent: {'MozzyBot': 120, 'general': 94, 'main': 1178}
+
+prompt tokens          n=1392  p10=  8639.0 p50= 12424.0 p90= 42683.0 max= 51573.0 mean= 20798.2
+cached tokens          n=1392  p10=  7880.0 p50= 11672.0 p90= 41365.0 max= 48618.0 mean= 18946.4
+cache hit fraction     n=1370  p10=     0.9 p50=     1.0 p90=     1.0 max=     1.0 mean=     0.9
+                       cold (<10% cached): 2% of requests
+output tokens          n=1392  p10=    18.0 p50=    89.0 p90=   403.0 max=  3558.0 mean=   178.2
+reasoning tokens       n=1392  p10=     5.0 p50=    21.0 p90=   209.0 max=  3477.0 mean=    92.5
+                       requests with any reasoning: 98%
+latency s              n=1392  p10=     0.9 p50=     3.5 p90=    27.1 max=   221.5 mean=     9.6
+stop reasons: {'stop': 423, 'toolUse': 947, 'error': 22}
+
+concurrency, share of busy time: {1: '86.3%', 2: '7.8%', 3: '1.6%', 4: '2.4%', 5: '1.9%'} peak: 5

@@ -1,48 +1,89 @@
 # Qwen4 serving experiment (Dec 2026)
 
-Which Qwen4-35B-A3B serving configuration is best for **OpenClaw** on the Mac Studio (M4 Max, 128 GB)? It tests the provider-side optimizations, **MTP speculative decoding** and **continuous batching**, against an out-of-the-box Ollama baseline.
+Which Qwen4-35B-A3B serving configuration is best for the home lab's two agents, **OpenClaw** and **Hermes**, on the Mac Studio (M4 Max, 128 GB)? It tests the provider-side optimizations, **MTP speculative decoding** and **continuous batching**, against an out-of-the-box Ollama baseline. It then compares the two agents on the same real tasks.
 
-This is a follow-up to the November Qwen3.8 study in the rest of this repository. That code and those results are unchanged. This folder is self-contained.
+This is a follow-up to the November Qwen3.8 study in the rest of this repository. That code and those results are unchanged; this folder is self-contained.
 
 | Runtime | Weights | Role |
 |---|---|---|
 | Ollama 0.40.21 | `qwen4:35b-a3b` (nvfp4, MLX backend) | **Baseline** |
 | oMLX 0.8.5 | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` @ `1818a053e7` | MTP off vs MTP on |
-| MTPLX | a Qwen4 pack, once one is published | later |
+| MTPLX | a Qwen4 pack, once one is published (none yet for 35B-A3B) | later |
 
-**Screening grid** (per runtime config): concurrency {1, 2, 4} × cache {cold, warm} × thinking {off, on} = 12 cells, one repetition. Finalists then get three repetitions. Replies are capped at 512 tokens. The Obsidian notes (`Personal/Projects/HomeLab/Qwen4/`) hold the plan, decisions and results write-up. [`Qwen4Experiment.ipynb`](Qwen4Experiment.ipynb) is the evidence trail.
+## Results in brief
+
+Production was switched to the winner on 2026-12-05: **oMLX 0.8.5 + Qwen4-35B-A3B-oQ4e-mtp with MTP on** (`cutover.sh`).
+
+| Warm, thinking on (Phase 4 means) | Ollama | oMLX MTP off | oMLX MTP on |
+|---|---|---|---|
+| One request, generation (OpenClaw / Hermes jobs) | 94 / 96 tok/s | 108 / 104 | **123 / 120** |
+| 4 concurrent, total (OpenClaw / Hermes jobs) | 127 / 132 tok/s | **168 / 164** | 161 / 156 |
+
+- **MTP on** generates 13–15% faster than MTP off for a single request, and is 4–6% behind when 2–4 requests overlap. About 90% of real busy time is a single request.
+- **Ollama** is slowest, noisy under concurrency, but quickest to the first token.
+- **Quality:** the gate passes. MTP is near-lossless but not bit-exact.
+- **Agents on real tasks (Phase 5)**, same model and server, 8 scored tasks × 3 repetitions:
+  - Hermes passed 48/48, OpenClaw 47/48.
+  - Through its gateway, OpenClaw is about 1.3× slower at the median (24.9 s vs 18.6 s per task), almost entirely on multi-step coding tasks, where it takes 2–3× as many steps.
+  - Headless `openclaw agent exec` adds about 23 s of startup per run, which the gateway doesn't.
+
+Full write-ups are in [`docs/`](docs/), copies of the Obsidian notes; start with [`Qwen4 - Experiment Plan.md`](docs/Qwen4%20-%20Experiment%20Plan.md). Exported metrics are in [`results/`](results/).
+
+## Phases
+
+| Phase | What | Results |
+|---|---|---|
+| 1 | Real traffic shape, read-only: prompt sizes, cache hits, reply and reasoning lengths, concurrency | `results/phase1/` |
+| 2 | Workloads: each agent's real request envelope + public oMLX docs as history (OpenClaw ~25/40K-token sessions, Hermes ~46/54K with `read_file` tool history) | — |
+| 3 | Screen: concurrency {1, 2, 4} × cache {cold, warm} × thinking {off, on} × 3 runtimes, replies capped at 512 tokens | `results/screen-20261204/`, `results/hermes-screen-20261205/` |
+| 4 | Warm thinking-on cells at C1/C2/C4 × 3 runtimes × 3 repetitions, rotating order, identical prompts within a repetition | `results/final-20261205/`, `results/hermes-final-20261205/` |
+| 5 | 8 scored real tasks (find, trace, count, debug, fix, add a feature, data, write-up) through Hermes and OpenClaw on one server, 3 repetitions | `results/phase5/` |
 
 ## Files
 
 | File | Phase | What it does |
 |---|---|---|
-| `phase1_traffic.py` | 1 | Prompt sizes, cache hits, reply and reasoning lengths, and concurrency of real OpenClaw requests, from each agent's `openclaw-agent.sqlite` (read-only, metadata only). `--class interactive\|cron` |
-| `capture_openclaw.py` | 2 | Records OpenClaw's exact request: one `openclaw agent exec` turn with a per-run config override pointing the real provider at a fake local server. No inference, no saved config change |
-| `make_jobs.py` | 2 | 12 jobs = 4 sessions (about 25K and 40K tokens) × 3 long-answer questions. The captured envelope plus public oMLX docs stand in for conversation history. Sized with the Qwen4 tokenizer |
-| `bench.py` | 2–4 | Runs **one cell**: primes sessions (warm) or adds a random tag at the start (cold), keeps C requests in flight, streams and timestamps tokens, samples memory each second, parses oMLX MTP stats from the server log |
-| `Qwen4Experiment.ipynb` | all | Walks through each phase and analyzes every cell under `runs/` against the Ollama baseline |
+| `phase1_traffic.py`, `phase1_hermes.py` | 1 | Aggregate traffic stats from OpenClaw's `openclaw-agent.sqlite` and Hermes's `state.db` (read-only, metadata only) |
+| `capture_openclaw.py`, `capture_hermes.py` | 2 | Record each agent's exact request envelope (system prompt + tools) without inference or config changes |
+| `make_jobs.py` | 2 | Build the jobs (`--harness openclaw\|hermes`), sized with the Qwen4 tokenizer |
+| `bench.py` | 3–4 | Run **one cell**: prime sessions (warm) or add a nonce (cold), keep C requests in flight, stream and timestamp tokens, sample memory, parse oMLX MTP stats |
+| `run_cells.py` | 3–4 | Run a set of cells in a shuffled order with start and end anchors |
+| `run_screen.sh`, `run_final.sh` | 3, 4 | One window each: all runtimes in turn, one fresh server per runtime (and per repetition) |
+| `start_omlx.sh` | 3–5 | oMLX 0.8.5 test server on `:8003`, MTP on or off, fresh cache per label |
+| `screen_summary.py`, `final_summary.py`, `quality.py` | 3–4 | Screen table; per-repetition table with first-cell runs marked; quality gate (errors, tool calls, empty answers, loops, MTP on vs off agreement) |
+| `phase5/` | 5 | `make_fixtures.py` (fixtures and answer key), `tasks.json`, `check.py` (automatic scoring), `run_phase5.py` (Hermes, headless OpenClaw, or an OpenClaw test gateway), `hermes_profile.py`, `openclaw_gw_profile.py`, `run_window.sh`, `summarize.py` |
+| `ops.sh` | all | Take production down for a test window and bring it back: suspends OpenClaw (lease renewed every 45 s), stops Hermes and prod oMLX, arms a watchdog |
+| `cutover.sh` | — | `apply` / `rollback` of the production switch to oMLX 0.8.5 + Qwen4 MTP on, with backups |
+| `export_results.py` | — | Rebuild `results/` from `runs/`: metrics only, reply and reasoning text removed |
+| `Qwen4Experiment.ipynb` | all | Evidence trail |
 
 ## Running
 
 ```sh
-# Phase 1 (system python, read-only)
+# Phase 1 (read-only)
 python3 -I phase1_traffic.py --class interactive
-python3 -I phase1_traffic.py --csv private/phase1_requests.csv
+python3 -I phase1_hermes.py
 
-# Phase 2: capture the envelope, then build jobs (needs the oMLX 0.8.5 venv for the Qwen4 tokenizer)
+# Phase 2: capture envelopes, build jobs (the oMLX 0.8.5 venv has the Qwen4 tokenizer)
 python3 -I capture_openclaw.py default
-~/.local/share/llm-serving-trial/omlx-085/venv/bin/python -I make_jobs.py
+python3 -I capture_hermes.py --platform discord
+~/.local/share/llm-serving-trial/omlx-085/venv/bin/python -I make_jobs.py [--harness hermes]
 
-# One cell (system python, stdlib only)
-python3 -I bench.py --base-url http://127.0.0.1:8003/v1 --model Qwen4-35B-A3B-oQ4e-mtp \
-    --label omlx-mtp-on --concurrency 1 --cache warm --thinking on \
-    --out runs/<run-id> --server-log <omlx server log>
+# Phases 3-4, in a downtime window
+./ops.sh down && ./run_screen.sh <run-id> [jobs-file] && ./run_final.sh <run-id> [jobs-file]; ./ops.sh up
+python3 -I final_summary.py runs/<run-id>; python3 -I quality.py runs/<run-id>
+
+# Phase 5
+python3 -I phase5/make_fixtures.py
+./ops.sh down && ./phase5/run_window.sh <run-id> 3; ./ops.sh up
+python3 -I phase5/summarize.py <run-id>
+
+# Export metrics for Git
+python3 -I export_results.py
 ```
-
-Labels used by the notebook: `ollama-baseline`, `omlx-mtp-off`, `omlx-mtp-on`. Cell directories are `runs/<run-id>/<label>__c<C>-<cache>-think<on|off>/`. `runs/dryrun/` is a harness check against prod Qwen3.8 and is excluded from comparisons.
 
 ## Privacy
 
-`private/` (OpenClaw's real system prompt and tools, the jobs, per-request Phase 1 metadata) and `runs/` (raw replies) are **gitignored** and never committed. Publish only aggregated summaries, as the November study did.
+`private/` (the agents' real system prompts and tools, the jobs, per-request Phase 1 metadata) and `runs/` (raw replies, transcripts and server caches, about 370 GB) are **gitignored** and never committed. `results/` holds only metrics: `export_results.py` strips `content_text` and `reasoning_text` from every request record, and Phase 5 keeps scores, timings and token and tool counts, not transcripts. `phase5/fixtures/` (a copy of the oMLX source plus the answer key) is rebuilt by `make_fixtures.py`.
 
 On the Mac Studio, `~/.local/share/llm-serving-trial/qwen4-exp` is a symlink to this folder.

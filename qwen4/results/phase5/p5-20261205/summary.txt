@@ -1,0 +1,41 @@
+Phase 5 p5-20261205: 48 scored runs
+
+pass count per task (out of reps):
+task        hermes    openclaw
+t1             3/3         3/3
+t2             3/3         3/3
+t3             3/3         3/3
+t4             3/3         3/3
+t5             3/3         3/3
+t6             3/3         3/3
+t7             3/3         2/3
+t8             3/3         3/3
+
+medians per task:
+task  agent           wall s     model s  overhead s model calls helper reqs    helper s   think tok     gen tok  tool calls peak prompt
+t1    hermes            12.7        10.3         2.3         5.0         0.0         0.0       274.0       768.0         6.0     18110.0
+t1    openclaw          46.0        20.8        22.7         7.0         4.0         4.7       400.0      1187.0         6.0     16281.0
+t2    hermes            19.8        17.4         2.4         6.0         0.0         0.0       662.0      1403.0         7.0     21367.0
+t2    openclaw          45.8        21.5        24.3         6.0         3.0         3.8       419.0      1365.0         5.0     17342.0
+t3    hermes             7.8         6.4         1.4         4.0         0.0         0.0       347.0       659.0         3.0     14020.0
+t3    openclaw          33.7        10.7        22.8         3.0         2.0         2.0        98.0       483.0         2.0     13220.0
+t4    hermes            32.1        30.7         1.4         4.0         0.0         0.0      1091.0      1505.0         3.0     41231.0
+t4    openclaw          56.2        33.0        23.7         6.0         3.0         4.3       505.0      1436.0         5.0     39047.0
+t5    hermes            15.3        13.6         1.7         5.0         0.0         0.0       928.0      1461.0         7.0     16629.0
+t5    openclaw          65.9        40.6        24.4        15.0         3.0         9.1      1675.0      3330.0        17.0     17058.0
+t6    hermes            21.2        19.2         2.0         6.0         0.0         0.0      1001.0      2219.0         8.0     18118.0
+t6    openclaw          75.4        68.8        18.5        17.0         6.0        29.1      1296.0      4239.0        20.0     18057.0
+t7    hermes            11.3        10.0         1.4         5.0         0.0         0.0       308.0      1122.0         4.0     14972.0
+t7    openclaw          41.1        17.2        23.7         5.0         2.0         3.7       196.0      1203.0         4.0     14493.0
+t8    hermes            23.3        21.8         1.5         5.0         0.0         0.0      1584.0      2634.0         6.0     16657.0
+t8    openclaw          44.4        21.0        23.4         5.0         2.0         2.3       675.0      1579.0         5.0     14827.0
+
+per agent, all tasks:
+agent         pass      wall s     model s  overhead s model calls helper reqs    helper s   think tok     gen tok  tool calls peak prompt  sum wall s
+hermes      24/24         17.2        15.4         1.6         5.0         0.0         0.0       729.5      1385.0         6.0     17249.5         439
+openclaw    23/24         46.9        23.0        23.6         6.0         3.0         4.0       545.5      1517.0         5.0     15910.5        1252
+
+failures:
+  r2 openclaw t7: qwen4-35b.p50 865.7 != 868.7; qwen3.8-125b.p50 2310.2 != 2329.5; gemma4-e4b.p50 257.7 != 259.5
+
+runs off the bench provider or with a non-zero exit: none
