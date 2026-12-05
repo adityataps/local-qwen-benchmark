@@ -179,6 +179,11 @@ def main():
             fn["description"] = f"[bench-nonce {nonce}] " + (fn.get("description") or "")
             sid = f"bench-cold-{uuid.uuid4().hex[:12]}"
         else:
+            # Warm = the session's shared history is cached, the new turn is not. A unique tag at the start
+            # of the new turn stops a later cell reusing an earlier cell's identical full prompt, which made
+            # some warm cells ~100% cached (exact repeat) and others prefix-only, depending on run order.
+            p = job["prefix_messages"]
+            msgs[p]["content"] = f"[turn {uuid.uuid4().hex[:8]}] " + msgs[p]["content"]
             sid = f"bench-{cell_tag}-{job['session']}"
         return msgs, tools, {"x-session-affinity": sid, "session_id": sid}
 
