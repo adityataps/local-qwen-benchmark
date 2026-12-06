@@ -139,7 +139,7 @@ def main():
     ap.add_argument("--base-url", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--label", required=True, help="runtime config, e.g. omlx-mtp-on, ollama-baseline")
-    ap.add_argument("--concurrency", type=int, choices=[1, 2, 4], required=True)
+    ap.add_argument("--concurrency", type=int, choices=[1, 2, 4, 6, 8], required=True)
     ap.add_argument("--cache", choices=["warm", "cold"], required=True)
     ap.add_argument("--thinking", choices=["on", "off"], required=True)
     ap.add_argument("--effort-on", default="high")
