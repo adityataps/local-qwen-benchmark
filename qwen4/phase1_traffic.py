@@ -8,11 +8,19 @@ often requests overlap in time (true concurrency).
 Usage: python3 -I phase1_traffic.py [--since YYYY-MM-DD] [--provider omlx-macstudio] [--csv out.csv]
 Message content is never read or printed: only usage metadata.
 """
-import argparse, csv, glob, json, os, sqlite3, statistics as st
-from datetime import datetime, timezone
+
+import argparse
+import csv
+import glob
+import json
+import os
+import sqlite3
+import statistics as st
+from datetime import UTC, datetime
 
 try:
     import zstandard
+
     _dctx = zstandard.ZstdDecompressor()
 except ImportError:
     _dctx = None
@@ -36,8 +44,10 @@ def rows(provider, since_ms):
         agent = "MozzyBot" if agent.startswith("bot-") else agent
         db = sqlite3.connect(f"file:{f}?mode=ro", uri=True)
         keys = dict(db.execute("select session_id, session_key from session_windows"))
-        q = ("select session_id, event_json, event_zstd from transcript_events "
-             "where message_role='assistant' and created_at >= ?")
+        q = (
+            "select session_id, event_json, event_zstd from transcript_events "
+            "where message_role='assistant' and created_at >= ?"
+        )
         for sid, j, z in db.execute(q, (since_ms,)):
             e = load(j, z)
             if not e:
@@ -54,10 +64,17 @@ def rows(provider, since_ms):
             key = keys.get(sid) or ""
             yield {
                 "class": "cron" if ":cron:" in f":{key}" else "interactive",
-                "agent": agent, "session": sid, "provider": m.get("provider"), "model": m.get("model"),
-                "start_ms": start, "end_ms": end, "latency_s": (end - start) / 1000,
-                "prompt": cu.get("promptTokens") or u.get("input"), "cached": u.get("cacheRead") or 0,
-                "output": u.get("output") or 0, "reasoning": u.get("reasoningTokens") or 0,
+                "agent": agent,
+                "session": sid,
+                "provider": m.get("provider"),
+                "model": m.get("model"),
+                "start_ms": start,
+                "end_ms": end,
+                "latency_s": (end - start) / 1000,
+                "prompt": cu.get("promptTokens") or u.get("input"),
+                "cached": u.get("cacheRead") or 0,
+                "output": u.get("output") or 0,
+                "reasoning": u.get("reasoningTokens") or 0,
                 "stop": m.get("stopReason"),
             }
 
@@ -71,8 +88,10 @@ def dist(name, xs):
     xs = [x for x in xs if x is not None]
     if not xs:
         return f"{name:<22} n=0"
-    return (f"{name:<22} n={len(xs):<5} p10={pct(xs,10):>8.1f} p50={pct(xs,50):>8.1f} "
-            f"p90={pct(xs,90):>8.1f} max={max(xs):>8.1f} mean={st.mean(xs):>8.1f}")
+    return (
+        f"{name:<22} n={len(xs):<5} p10={pct(xs, 10):>8.1f} p50={pct(xs, 50):>8.1f} "
+        f"p90={pct(xs, 90):>8.1f} max={max(xs):>8.1f} mean={st.mean(xs):>8.1f}"
+    )
 
 
 def overlap(reqs):
@@ -95,7 +114,7 @@ def main():
     ap.add_argument("--csv")
     ap.add_argument("--class", dest="cls", choices=["cron", "interactive"], help="only this traffic class")
     a = ap.parse_args()
-    since = int(datetime.fromisoformat(a.since).replace(tzinfo=timezone.utc).timestamp() * 1000)
+    since = int(datetime.fromisoformat(a.since).replace(tzinfo=UTC).timestamp() * 1000)
     reqs = list(rows(a.provider, since))
     if a.cls:
         reqs = [r for r in reqs if r["class"] == a.cls]

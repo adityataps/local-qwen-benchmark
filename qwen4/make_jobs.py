@@ -23,7 +23,10 @@ Output: private/jobs.json
            the assistant calls read_file and the tool result is a doc chunk
   no runtime-context message (Hermes doesn't send one); the question is the last message.
 """
-import argparse, json, re
+
+import argparse
+import json
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,11 +34,22 @@ PRIVATE = HERE / "private"
 TOKENIZER = Path.home() / ".local/share/llm-serving-trial/omlx-085/models/Qwen4-35B-A3B-oQ4e-mtp"
 DOCS = Path.home() / ".local/share/llm-serving-trial/omlx-085/src"
 DOC_FILES = [  # public, English, varied technical prose; fixed order = deterministic jobs
-    "docs/TESTING.md", "docs/experimental/MoE_Expert_Offload.md", "README.md",
-    "docs/experimental/qwen35_ane_prefill.md", "docs/experimental/distributed-cluster.md",
-    "docs/experimental/prefill-accelerator.md", "docs/oQ_Quantization.md", "docs/Splash.md",
-    "docs/admin-api.md", "docs/CONTRIBUTING.md", "docs/usage-analytics.md", "docs/web-ui-design.md",
-    "docs/experimental/dflash_mlx_integration.md", "docs/affine4.md", "docs/affine8.md", "docs/custom-kernels.md",
+    "docs/TESTING.md",
+    "docs/experimental/MoE_Expert_Offload.md",
+    "README.md",
+    "docs/experimental/qwen35_ane_prefill.md",
+    "docs/experimental/distributed-cluster.md",
+    "docs/experimental/prefill-accelerator.md",
+    "docs/oQ_Quantization.md",
+    "docs/Splash.md",
+    "docs/admin-api.md",
+    "docs/CONTRIBUTING.md",
+    "docs/usage-analytics.md",
+    "docs/web-ui-design.md",
+    "docs/experimental/dflash_mlx_integration.md",
+    "docs/affine4.md",
+    "docs/affine8.md",
+    "docs/custom-kernels.md",
 ]
 SESSIONS = [("s1", 25_000), ("s2", 25_000), ("s3", 40_000), ("s4", 40_000)]
 QUESTIONS = [
@@ -68,8 +82,11 @@ HERMES_SESSIONS = [("s1", 46_000), ("s2", 46_000), ("s3", 54_000), ("s4", 54_000
 def hermes_chunks():
     """Like chunks(), but over every public doc and Python source file in the oMLX tree (sorted), since
     the Hermes sessions need ~3x the text. Returns the file path too, as the read_file argument."""
-    files = sorted(p for p in DOCS.rglob("*") if p.suffix in (".md", ".py") and p.is_file()
-                   and ".git" not in p.parts and "tests" not in p.parts)
+    files = sorted(
+        p
+        for p in DOCS.rglob("*")
+        if p.suffix in (".md", ".py") and p.is_file() and ".git" not in p.parts and "tests" not in p.parts
+    )
     buf = ""
     for f in files:
         for para in re.split(r"\n\s*\n", f.read_text(errors="replace")):
@@ -90,8 +107,13 @@ def main_hermes(tok):
     source = hermes_chunks()
     jobs, sessions = [], {}
     for sid, target in HERMES_SESSIONS:
-        opener = [{"role": "user", "content": "I'm going to have you read through the oMLX source tree and docs, "
-                                              "then I'll ask you questions about it. Read files one at a time."}]
+        opener = [
+            {
+                "role": "user",
+                "content": "I'm going to have you read through the oMLX source tree and docs, "
+                "then I'll ask you questions about it. Read files one at a time.",
+            }
+        ]
         history, n = list(opener), 0
         while True:
             longest = system + history + [{"role": "user", "content": QUESTIONS[0] + ANSWER_RULES}]
@@ -101,17 +123,35 @@ def main_hermes(tok):
             n += 1
             call_id = f"call_{sid}_{n:03d}"
             history += [
-                {"role": "assistant", "content": "", "tool_calls": [{"id": call_id, "type": "function", "function": {
-                    "name": "read_file", "arguments": json.dumps({"path": f})}}]},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {"name": "read_file", "arguments": json.dumps({"path": f})},
+                        }
+                    ],
+                },
                 {"role": "tool", "tool_call_id": call_id, "content": text},
             ]
         sessions[sid] = {"target": target, "tool_turns": n, "prefix_tokens": count(system + history)}
         for qi, q in enumerate(QUESTIONS, 1):
-            q = q.replace("documentation I pasted above", "files you read above").replace("material above", "files you read above")
+            q = q.replace("documentation I pasted above", "files you read above").replace(
+                "material above", "files you read above"
+            )
             msgs = system + history + [{"role": "user", "content": q + ANSWER_RULES}]
-            jobs.append({"id": f"{sid}q{qi}", "session": sid, "size": f"{target // 1000}K",
-                         "prompt_tokens": count(msgs), "prefix_messages": len(system) + len(history),
-                         "messages": msgs})
+            jobs.append(
+                {
+                    "id": f"{sid}q{qi}",
+                    "session": sid,
+                    "size": f"{target // 1000}K",
+                    "prompt_tokens": count(msgs),
+                    "prefix_messages": len(system) + len(history),
+                    "messages": msgs,
+                }
+            )
     jobs.sort(key=lambda j: (j["id"][-1], j["session"]))
     out = {"harness": "hermes", "tools": tools, "sessions": sessions, "jobs": jobs}
     (PRIVATE / "jobs-hermes.json").write_text(json.dumps(out, ensure_ascii=False))
@@ -127,6 +167,7 @@ def main():
     ap.add_argument("--harness", choices=["openclaw", "hermes"], default="openclaw")
     a = ap.parse_args()
     from transformers import AutoTokenizer
+
     tok = AutoTokenizer.from_pretrained(str(TOKENIZER), trust_remote_code=True)
     if a.harness == "hermes":
         return main_hermes(tok)
@@ -144,7 +185,9 @@ def main():
     for sid, target in SESSIONS:
         history, n = [], 0
         while True:  # add pasted-doc turns until the longest question lands at the target size
-            longest = system + history + [{"role": "user", "content": TIMESTAMP + QUESTIONS[0] + ANSWER_RULES}, runtime_ctx]
+            longest = (
+                system + history + [{"role": "user", "content": TIMESTAMP + QUESTIONS[0] + ANSWER_RULES}, runtime_ctx]
+            )
             if count(longest) >= target - 600:
                 break
             f, text = next(source)
@@ -156,9 +199,16 @@ def main():
         sessions[sid] = {"target": target, "history_turns": n, "prefix_tokens": count(system + history)}
         for qi, q in enumerate(QUESTIONS, 1):
             msgs = system + history + [{"role": "user", "content": TIMESTAMP + q + ANSWER_RULES}, runtime_ctx]
-            jobs.append({"id": f"{sid}q{qi}", "session": sid, "size": f"{target // 1000}K",
-                         "prompt_tokens": count(msgs), "prefix_messages": len(system) + len(history),
-                         "messages": msgs})
+            jobs.append(
+                {
+                    "id": f"{sid}q{qi}",
+                    "session": sid,
+                    "size": f"{target // 1000}K",
+                    "prompt_tokens": count(msgs),
+                    "prefix_messages": len(system) + len(history),
+                    "messages": msgs,
+                }
+            )
 
     # interleave so concurrent requests come from different sessions: s1q1 s2q1 s3q1 s4q1 s1q2 ...
     jobs.sort(key=lambda j: (j["id"][-1], j["session"]))

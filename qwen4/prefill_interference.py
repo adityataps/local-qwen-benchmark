@@ -15,18 +15,30 @@ as long as the cold prompt's read time; with it on, expect a slower but continuo
       --label chunked-on --reps 3 --out runs/<run-id>
 Stdlib only.
 """
-import argparse, json, statistics, threading, time, urllib.request, uuid
+
+import argparse
+import json
+import statistics
+import threading
+import time
+import urllib.request
+import uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LONG_ASK = ("Without calling any tools, write a numbered list of 300 distinct, practical Linux and homelab "
-            "troubleshooting tips, one short line each. Do not stop early.")
+LONG_ASK = (
+    "Without calling any tools, write a numbered list of 300 distinct, practical Linux and homelab "
+    "troubleshooting tips, one short line each. Do not stop early."
+)
 
 
 def stream(base_url, body, headers, log):
     """Streams one request; appends (time, n_chars) for every chunk with text to `log`. Returns a dict."""
-    req = urllib.request.Request(f"{base_url}/chat/completions", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json", "Authorization": "Bearer bench", **headers})
+    req = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "Authorization": "Bearer bench", **headers},
+    )
     r = {"t_send": time.time(), "t_first": None, "usage": None, "error": None, "finish_reason": None}
     try:
         with urllib.request.urlopen(req, timeout=900) as resp:
@@ -71,22 +83,39 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     def body(messages, max_tokens, tools, effort):
-        return {"model": a.model, "messages": messages, "tools": tools, "tool_choice": "auto", "stream": True,
-                "stream_options": {"include_usage": True}, "temperature": 0, "max_tokens": max_tokens,
-                "max_completion_tokens": max_tokens, "reasoning_effort": effort}
+        return {
+            "model": a.model,
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": "auto",
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "max_completion_tokens": max_tokens,
+            "reasoning_effort": effort,
+        }
 
     sid = f"bench-interf-{uuid.uuid4().hex[:8]}"
     hdr = {"x-session-affinity": sid, "session_id": sid}
     prefix = json.loads(json.dumps(warm_job["messages"][: warm_job["prefix_messages"]]))
-    p = stream(a.base_url, body(prefix + [{"role": "user", "content": "Reply with OK."}], 1, spec["tools"], "off"), hdr, [])
-    print(f"primed warm session: {p['t_done'] - p['t_send']:.1f}s" + (f" ERROR {p['error']}" if p["error"] else ""), flush=True)
+    p = stream(
+        a.base_url, body(prefix + [{"role": "user", "content": "Reply with OK."}], 1, spec["tools"], "off"), hdr, []
+    )
+    print(
+        f"primed warm session: {p['t_done'] - p['t_send']:.1f}s" + (f" ERROR {p['error']}" if p["error"] else ""),
+        flush=True,
+    )
 
     runs = []
     for rep in range(1, a.reps + 1):
         warm_log, cold_log, res = [], [], {}
         warm_msgs = prefix + [{"role": "user", "content": f"[turn {uuid.uuid4().hex[:8]}] {LONG_ASK}"}]
-        tw = threading.Thread(target=lambda: res.__setitem__("warm", stream(
-            a.base_url, body(warm_msgs, a.warm_max_tokens, spec["tools"], "off"), hdr, warm_log)))
+        tw = threading.Thread(
+            target=lambda res=res, warm_msgs=warm_msgs, warm_log=warm_log: res.__setitem__(
+                "warm", stream(a.base_url, body(warm_msgs, a.warm_max_tokens, spec["tools"], "off"), hdr, warm_log)
+            )
+        )
         tw.start()
         while not warm_log and tw.is_alive():
             time.sleep(0.05)
@@ -96,9 +125,13 @@ def main():
         cmsgs = json.loads(json.dumps(cold_job["messages"]))
         cmsgs[0]["content"] = f"[bench-nonce {nonce}]\n" + cmsgs[0]["content"]
         ctools = json.loads(json.dumps(spec["tools"]))
-        ctools[0]["function"]["description"] = f"[bench-nonce {nonce}] " + (ctools[0]["function"].get("description") or "")
+        ctools[0]["function"]["description"] = f"[bench-nonce {nonce}] " + (
+            ctools[0]["function"].get("description") or ""
+        )
         csid = f"bench-cold-{uuid.uuid4().hex[:12]}"
-        cold = stream(a.base_url, body(cmsgs, 32, ctools, "off"), {"x-session-affinity": csid, "session_id": csid}, cold_log)
+        cold = stream(
+            a.base_url, body(cmsgs, 32, ctools, "off"), {"x-session-affinity": csid, "session_id": csid}, cold_log
+        )
         tw.join()
         warm = res["warm"]
 
@@ -111,8 +144,10 @@ def main():
         n_during = sum(1 for t in times if c0 <= t < c1)
         before_span = (c0 - times[0]) if times else 0
         rec = {
-            "rep": rep, "label": a.label,
-            "warm_error": warm["error"], "cold_error": cold["error"],
+            "rep": rep,
+            "label": a.label,
+            "warm_error": warm["error"],
+            "cold_error": cold["error"],
             "warm_completion_tokens": (warm["usage"] or {}).get("completion_tokens"),
             "warm_outlasted_cold_prefill": bool(times) and times[-1] >= c1,
             "cold_prompt_tokens": (cold["usage"] or {}).get("prompt_tokens"),
@@ -132,12 +167,25 @@ def main():
 
     ok = [r for r in runs if not r["warm_error"] and not r["cold_error"]]
     med = lambda k: statistics.median([r[k] for r in ok if r[k] is not None]) if ok else None
-    summary = {"label": a.label, "reps": len(runs), "ok": len(ok),
-               "all_warm_outlasted": all(r["warm_outlasted_cold_prefill"] for r in ok),
-               **{f"median_{k}": med(k) for k in ["cold_ttft_s", "warm_gap_median_before_s", "warm_gap_median_during_s", "warm_gap_max_during_s",
-                                                  "warm_stall_total_during_s", "warm_chunks_per_s_before",
-                                                  "warm_chunks_per_s_during"]},
-               "runs": runs}
+    summary = {
+        "label": a.label,
+        "reps": len(runs),
+        "ok": len(ok),
+        "all_warm_outlasted": all(r["warm_outlasted_cold_prefill"] for r in ok),
+        **{
+            f"median_{k}": med(k)
+            for k in [
+                "cold_ttft_s",
+                "warm_gap_median_before_s",
+                "warm_gap_median_during_s",
+                "warm_gap_max_during_s",
+                "warm_stall_total_during_s",
+                "warm_chunks_per_s_before",
+                "warm_chunks_per_s_during",
+            ]
+        },
+        "runs": runs,
+    }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps({k: v for k, v in summary.items() if k != "runs"}, indent=1, default=str))
 

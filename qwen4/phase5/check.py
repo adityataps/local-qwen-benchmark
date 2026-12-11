@@ -7,7 +7,14 @@ The answer key is phase5/fixtures/answers.json (from make_fixtures.py). Prints a
 the answer file holds the agent's final reply text. "Do not change any files" tasks also fail if
 the fixture was changed.
 """
-import filecmp, json, re, subprocess, sys, tempfile, shutil
+
+import filecmp
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,6 +40,7 @@ def changed(work, fixture, ignore=()):
         for name, sub in c.subdirs.items():
             if name not in skip:
                 walk(sub)
+
     walk(filecmp.dircmp(fixture, work, ignore=list(skip)))
     return out
 
@@ -59,7 +67,12 @@ def check(task, work, answer):
             return False, f"changed files: {diff[:5]}"
     if task == "t1":
         ok = int(k["value"]) in numbers(a) and k["file"] in a and any(n in a for n in k["name_any"])
-        return ok, "value, file and name" if ok else "missing value 256, scheduler.py or SchedulerConfig/paged_cache_block_size"
+        return (
+            ok,
+            "value, file and name"
+            if ok
+            else "missing value 256, scheduler.py or SchedulerConfig/paged_cache_block_size",
+        )
     if task == "t2":
         ok = k["func"] in a and k["file"] in a and k["also"] in a
         return ok, "function, file and setting" if ok else "missing function, utils.py or enable_thinking"
@@ -67,11 +80,17 @@ def check(task, work, answer):
         ns = numbers(a)
         files_ok = k["files"] in ns
         lines_ok = any(abs(n - k["lines"]) <= max(5, k["lines"] * 0.001) for n in ns)
-        return files_ok and lines_ok, f"files {'ok' if files_ok else 'wrong'} ({k['files']}), lines {'ok' if lines_ok else 'wrong'} ({k['lines']})"
+        return (
+            files_ok and lines_ok,
+            f"files {'ok' if files_ok else 'wrong'} ({k['files']}), lines {'ok' if lines_ok else 'wrong'} ({k['lines']})",
+        )
     if task == "t4":
         ok_line = k["line"] in numbers(a)
         ok_cause = any(w in al for w in k["keywords"])
-        return ok_line and ok_cause, f"line {'ok' if ok_line else 'wrong'} ({k['line']}), cause {'ok' if ok_cause else 'wrong'}"
+        return (
+            ok_line and ok_cause,
+            f"line {'ok' if ok_line else 'wrong'} ({k['line']}), cause {'ok' if ok_cause else 'wrong'}",
+        )
     if task == "t5":
         tests_changed = changed(work / "tests", FIX / "t5/tests")
         if tests_changed:
@@ -110,7 +129,10 @@ def check(task, work, answer):
         if cfg:
             return False, f"config files changed: {cfg}"
         ok = all(any(v in note for v in group) for group in k["must_mention_any"]) and k["file"] in note
-        return ok, "conflict named with both values and the file" if ok else "note misses 131072 vs 65536 or gateway.yaml"
+        return (
+            ok,
+            "conflict named with both values and the file" if ok else "note misses 131072 vs 65536 or gateway.yaml",
+        )
     return False, "unknown task"
 
 

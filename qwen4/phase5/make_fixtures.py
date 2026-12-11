@@ -11,7 +11,12 @@ Fixtures are public or synthetic only:
   t8/       three config files with exactly one conflicting setting
 The answer key is written to <out>/answers.json and is never copied into a task's work dir.
 """
-import argparse, json, random, shutil, statistics
+
+import argparse
+import json
+import random
+import shutil
+import statistics
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +37,8 @@ def omlx_copy(out):
 
 def t4_log(out):
     rng = random.Random(4)
-    d = out / "t4"; d.mkdir(parents=True, exist_ok=True)
+    d = out / "t4"
+    d.mkdir(parents=True, exist_ok=True)
     lines, t = [], 0.0
 
     def emit(level, msg):
@@ -49,7 +55,10 @@ def t4_log(out):
         r = rng.random()
         rid = f"req-{1000 + i}"
         if i in (57, 133, 201):
-            emit("ERROR", f"omlx.server - {rid}: client disconnected during stream (BrokenPipeError: [Errno 32] Broken pipe)")
+            emit(
+                "ERROR",
+                f"omlx.server - {rid}: client disconnected during stream (BrokenPipeError: [Errno 32] Broken pipe)",
+            )
             emit("INFO", f"omlx.server - {rid}: request cancelled, KV blocks released")
         elif i == 166:
             emit("ERROR", f"omlx.api.utils - {rid}: invalid tool schema from client (missing 'type'); returned 400")
@@ -57,27 +66,40 @@ def t4_log(out):
             emit("WARNING", "omlx.cache.paged_ssd_cache - SSD cache at 49.1/50.0 GB, evicting cold blocks")
         elif i == 349:
             emit("INFO", f"omlx.cache.paged_ssd_cache - {rid}: writing 64 blocks to SSD cache")
-            emit("ERROR", f"omlx.cache.paged_ssd_cache - {rid}: block write failed: OSError: [Errno 28] No space left on device: "
-                          "'/Volumes/scratch/omlx-cache/blk/7f/7f3a91.safetensors.tmp'")
+            emit(
+                "ERROR",
+                f"omlx.cache.paged_ssd_cache - {rid}: block write failed: OSError: [Errno 28] No space left on device: "
+                "'/Volumes/scratch/omlx-cache/blk/7f/7f3a91.safetensors.tmp'",
+            )
             first_root = len(lines)
             emit("WARNING", f"omlx.cache.paged_ssd_cache - {rid}: retrying block write without SSD offload")
         elif i > 349 and i % 9 == 0:
-            emit("ERROR", f"omlx.cache.paged_ssd_cache - {rid}: block write failed: OSError: [Errno 28] No space left on device")
+            emit(
+                "ERROR",
+                f"omlx.cache.paged_ssd_cache - {rid}: block write failed: OSError: [Errno 28] No space left on device",
+            )
         elif r < 0.55:
-            emit("INFO", f"omlx.server - {rid}: POST /v1/chat/completions 200 prompt={rng.randint(800, 52000)} "
-                         f"cached={rng.randint(0, 50000)} gen={rng.randint(20, 1400)}")
+            emit(
+                "INFO",
+                f"omlx.server - {rid}: POST /v1/chat/completions 200 prompt={rng.randint(800, 52000)} "
+                f"cached={rng.randint(0, 50000)} gen={rng.randint(20, 1400)}",
+            )
         elif r < 0.75:
             emit("DEBUG", f"omlx.scheduler - batch step: active={rng.randint(1, 4)} queued={rng.randint(0, 2)}")
         else:
             emit("INFO", f"omlx.cache.prefix_cache - {rid}: prefix hit {rng.randint(0, 100)}%")
-    emit("ERROR", "omlx.engine.batched - unrecoverable error in decode loop: OSError: [Errno 28] No space left on device")
+    emit(
+        "ERROR", "omlx.engine.batched - unrecoverable error in decode loop: OSError: [Errno 28] No space left on device"
+    )
     emit("CRITICAL", "omlx.server - engine crashed; shutting down")
-    lines += ["Traceback (most recent call last):",
-              '  File "omlx/engine/batched.py", line 1874, in _decode_loop',
-              "    self._cache.flush_pending()",
-              '  File "omlx/cache/paged_ssd_cache.py", line 2211, in flush_pending',
-              "    os.replace(tmp, final)",
-              "OSError: [Errno 28] No space left on device"]
+    lines += [
+        "Traceback (most recent call last):",
+        '  File "omlx/engine/batched.py", line 1874, in _decode_loop',
+        "    self._cache.flush_pending()",
+        '  File "omlx/cache/paged_ssd_cache.py", line 2211, in flush_pending',
+        "    os.replace(tmp, final)",
+        "OSError: [Errno 28] No space left on device",
+    ]
     (d / "server.log").write_text("\n".join(lines) + "\n")
     return {"t4": {"line": first_root, "keywords": ["space", "disk", "full", "enospc", "errno 28"]}}
 
@@ -98,8 +120,10 @@ def percentile(values, p):
 def summary(values):
     return {"count": len(values), "p50": percentile(values, 50), "p90": percentile(values, 90), "max": max(values)}
 '''
-LATBIN_STATS_FIXED = LATBIN_STATS_BUGGY.replace("k = int(p / 100 * len(xs))\n    return xs[min(k, len(xs) - 1)]",
-                                                "k = max(1, math.ceil(p / 100 * len(xs)))\n    return xs[k - 1]")
+LATBIN_STATS_FIXED = LATBIN_STATS_BUGGY.replace(
+    "k = int(p / 100 * len(xs))\n    return xs[min(k, len(xs) - 1)]",
+    "k = max(1, math.ceil(p / 100 * len(xs)))\n    return xs[k - 1]",
+)
 LATBIN_CLI = '''"""Usage: python3 -m latbin.cli FILE.csv   (one latency in ms per line, optional header)"""
 import sys
 
@@ -128,7 +152,7 @@ def main(argv=None):
 if __name__ == "__main__":
     sys.exit(main())
 '''
-LATBIN_TESTS = '''import unittest
+LATBIN_TESTS = """import unittest
 
 from latbin.stats import percentile, summary
 
@@ -152,8 +176,8 @@ class TestPercentile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-'''
-HIDDEN_T6 = '''import io, json, os, sys, tempfile, unittest
+"""
+HIDDEN_T6 = """import io, json, os, sys, tempfile, unittest
 from contextlib import redirect_stdout
 
 sys.path.insert(0, os.getcwd())
@@ -188,31 +212,35 @@ class TestJsonFlag(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-'''
+"""
 
 
 def latbin(out):
     for name, stats in (("t5", LATBIN_STATS_BUGGY), ("t6", LATBIN_STATS_FIXED)):
         d = out / name
-        (d / "latbin").mkdir(parents=True, exist_ok=True); (d / "tests").mkdir(exist_ok=True)
+        (d / "latbin").mkdir(parents=True, exist_ok=True)
+        (d / "tests").mkdir(exist_ok=True)
         (d / "latbin/__init__.py").write_text("")
         (d / "latbin/stats.py").write_text(stats)
         (d / "latbin/cli.py").write_text(LATBIN_CLI)
         (d / "tests/__init__.py").write_text("")
         (d / "tests/test_stats.py").write_text(LATBIN_TESTS)
         (d / "README.md").write_text("# latbin\n\nTiny latency summaries. Run the tests with `python3 -m unittest`.\n")
-    hidden = out / "hidden"; hidden.mkdir(exist_ok=True)
+    hidden = out / "hidden"
+    hidden.mkdir(exist_ok=True)
     (hidden / "t6_test_json.py").write_text(HIDDEN_T6)
     return {}
 
 
 def t7_csv(out):
     rng = random.Random(7)
-    d = out / "t7"; d.mkdir(parents=True, exist_ok=True)
+    d = out / "t7"
+    d.mkdir(parents=True, exist_ok=True)
     models = {"qwen4-35b": (900, 0.45), "qwen3.8-125b": (2100, 0.5), "gemma4-e4b": (260, 0.35)}
     rows, ok = ["ts,model,status,latency_ms"], {m: [] for m in models}
     for i in range(900):
-        m = rng.choice(list(models)); mu, sig = models[m]
+        m = rng.choice(list(models))
+        mu, sig = models[m]
         lat = round(rng.lognormvariate(0, sig) * mu, 1)
         status = 200 if rng.random() > 0.06 else rng.choice([429, 500, 504])
         rows.append(f"2026-11-30T{10 + i // 360:02d}:{i // 6 % 60:02d}:{i % 6 * 10:02d},{m},{status},{lat}")
@@ -227,8 +255,9 @@ def t7_csv(out):
 
 
 def t8_configs(out):
-    d = out / "t8"; d.mkdir(parents=True, exist_ok=True)
-    (d / "server.toml").write_text('''# inference server
+    d = out / "t8"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "server.toml").write_text("""# inference server
 [server]
 host = "127.0.0.1"
 port = 8002
@@ -238,8 +267,8 @@ max_concurrent_requests = 4
 name = "Qwen4-35B-A3B"
 max_context_window = 65536
 max_tokens = 16384
-''')
-    (d / "gateway.yaml").write_text('''# agent gateway
+""")
+    (d / "gateway.yaml").write_text("""# agent gateway
 provider:
   base_url: http://127.0.0.1:8002/v1
   model: Qwen4-35B-A3B
@@ -249,15 +278,19 @@ limits:
   context_window: 131072
   compaction_threshold: 0.8
   max_output_tokens: 8192
-''')
-    (d / "proxy.env").write_text('''# reverse proxy in front of the server
+""")
+    (d / "proxy.env").write_text("""# reverse proxy in front of the server
 UPSTREAM=http://127.0.0.1:8002
 UPSTREAM_TIMEOUT_SECONDS=900
 MAX_BODY_MB=64
 MAX_CONNECTIONS=8
-''')
-    return {"t8": {"must_mention_any": [["131072", "128k", "128 k", "131,072"], ["65536", "64k", "64 k", "65,536"]],
-                   "file": "gateway.yaml"}}
+""")
+    return {
+        "t8": {
+            "must_mention_any": [["131072", "128k", "128 k", "131,072"], ["65536", "64k", "64 k", "65,536"]],
+            "file": "gateway.yaml",
+        }
+    }
 
 
 def main():
@@ -265,8 +298,10 @@ def main():
     ap.add_argument("--out", default=str(HERE / "fixtures"))
     out = Path(ap.parse_args().out)
     out.mkdir(parents=True, exist_ok=True)
-    key = {"t1": {"value": "256", "file": "scheduler.py", "name_any": ["SchedulerConfig", "paged_cache_block_size"]},
-           "t2": {"func": "merge_reasoning_effort_chat_template_kwargs", "file": "utils.py", "also": "enable_thinking"}}
+    key = {
+        "t1": {"value": "256", "file": "scheduler.py", "name_any": ["SchedulerConfig", "paged_cache_block_size"]},
+        "t2": {"func": "merge_reasoning_effort_chat_template_kwargs", "file": "utils.py", "also": "enable_thinking"},
+    }
     for f in (omlx_copy, t4_log, latbin, t7_csv, t8_configs):
         key.update(f(out))
     (out / "answers.json").write_text(json.dumps(key, indent=1))

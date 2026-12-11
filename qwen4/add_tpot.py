@@ -7,7 +7,10 @@ bench.py already stored its inverse as decode_tps, so tpot_ms = 1000 / decode_tp
 Adds `tpot_ms` to every request record and `tpot_p50_ms` (median over error-free requests, the same median
 bench.py uses for the other p50s) to every cell summary, under runs/ and results/. Only adds fields; safe to rerun.
 """
-import argparse, json, os
+
+import argparse
+import json
+import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -54,11 +57,15 @@ def main():
         if "decode_tps_p50" not in summary:  # not a bench.py cell
             continue
         recs = [json.loads(l) for l in reqf.open() if l.strip()]
-        recs = [insert_after(r, "decode_tps", "tpot_ms", 1000 / r["decode_tps"] if r.get("decode_tps") else None) for r in recs]
+        recs = [
+            insert_after(r, "decode_tps", "tpot_ms", 1000 / r["decode_tps"] if r.get("decode_tps") else None)
+            for r in recs
+        ]
         write(reqf, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs), a.dry_run)
         tpot = med([r["tpot_ms"] for r in recs if not r.get("error") and r["tpot_ms"]])
         write(sumf, json.dumps(insert_after(summary, "decode_tps_p50", "tpot_p50_ms", tpot), indent=2), a.dry_run)
-        n_cells += 1; n_req += len(recs)
+        n_cells += 1
+        n_req += len(recs)
     print(f"{'would update' if a.dry_run else 'updated'} {n_cells} cells, {n_req} requests")
 
 
