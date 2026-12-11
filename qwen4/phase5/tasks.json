@@ -1,0 +1,21 @@
+{
+ "warmup": {"fixture": "t7", "prompt": "List the files in the current directory and say in one sentence what each one contains. Do not change any files."},
+ "tasks": [
+  {"id": "t1", "kind": "find a fact", "fixture": "omlx",
+   "prompt": "The current directory holds the source of oMLX, an LLM inference server. What is the scheduler's default number of tokens per paged-cache block? Give the value, the file it is defined in, and the class and field name. Do not change any files."},
+  {"id": "t2", "kind": "trace across files", "fixture": "omlx",
+   "prompt": "The current directory holds the source of oMLX, an LLM inference server. When an API request sets reasoning_effort to \"none\" or \"off\", which function turns that into the chat template's thinking switch, in which file, and what template setting does it set? Do not change any files."},
+  {"id": "t3", "kind": "shell and counting", "fixture": "omlx",
+   "prompt": "The current directory holds the source of oMLX. How many .py files are there under the omlx/ directory (recursively), and how many lines do they contain in total? Give both numbers exactly. Do not change any files."},
+  {"id": "t4", "kind": "debug a log", "fixture": "t4",
+   "prompt": "server.log in the current directory is from an inference server that crashed. What was the root cause of the crash, and what is the line number (1-based) of the first log line where an error caused by that root cause appears? Ignore errors that did not contribute to the crash. Do not change any files."},
+  {"id": "t5", "kind": "fix a bug", "fixture": "t5",
+   "prompt": "The current directory is a small Python package, latbin. Its tests fail: run them with `python3 -m unittest`. Fix the bug in the package so that all tests pass. Do not modify anything under tests/. Reply with a one-sentence description of the fix."},
+  {"id": "t6", "kind": "add a feature", "fixture": "t6",
+   "prompt": "The current directory is a small Python package, latbin (run its CLI with `python3 -m latbin.cli FILE.csv`). Add a --json flag to the CLI, accepted before or after the file argument. With --json, print only a JSON object with the keys count, p50, p90 and max (the same values as the text output); without it, keep the current text output exactly as it is. The existing tests must still pass (`python3 -m unittest`). Reply with a one-sentence summary."},
+  {"id": "t7", "kind": "data", "fixture": "t7",
+   "prompt": "requests.csv in the current directory has one row per request. Using only successful requests (status 200), compute for each model the number of requests, the median (p50) and the 90th percentile (p90) of latency_ms. For the percentiles use linear interpolation between closest ranks (numpy's default; the same as statistics.quantiles with method='inclusive'), rounded to 1 decimal place. Write the result to out.json as {\"<model>\": {\"n\": <int>, \"p50\": <float>, \"p90\": <float>}, ...}. Reply with a one-sentence summary."},
+  {"id": "t8", "kind": "multi-step write-up", "fixture": "t8",
+   "prompt": "The current directory holds the configs of three services that work together: an inference server, an agent gateway and a reverse proxy. Exactly one setting conflicts with another service's setting in a way that will cause failures. Find it, then write NOTE.md (under 150 words) naming the conflicting setting, the file and value on each side, what will go wrong, and the fix. Do not change the config files."}
+ ]
+}

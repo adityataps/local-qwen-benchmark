@@ -1,0 +1,112 @@
+#!/bin/bash
+# Take production down for a test window and bring it back.
+#
+#   ops.sh down [hours]      suspend the OpenClaw gateway (drains active work first), stop the
+#                            Hermes gateway, wait for prod oMLX to go idle, stop prod oMLX, and arm
+#                            the watchdog (default 5 h)
+#   ops.sh up                stop test servers, restore prod oMLX (:8002), Hermes, resume OpenClaw
+#   ops.sh status            show what is running
+#   ops.sh renew             re-issue the OpenClaw suspension lease (the renewer calls this)
+#   ops.sh watchdog <hours>  detached safety net: runs `up` at the deadline unless `up` already ran
+#
+# State (suspension id, watchdog marker) lives in runs/ops/. Nothing here edits any config.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ST="$HERE/runs/ops"; mkdir -p "$ST"
+LOG="$ST/ops.log"
+U="gui/$(id -u)"            # prod oMLX lives in the GUI domain
+HU="user/$(id -u)"          # the Hermes gateway runs in the user (Background) domain
+PROD_LABEL=com.homelab.omlx;    PROD_PLIST="$HOME/Library/LaunchAgents/$PROD_LABEL.plist"
+HERMES_LABEL=ai.hermes.gateway; HERMES_PLIST="$HOME/Library/LaunchAgents/$HERMES_LABEL.plist"
+PROD_LOG="$(plutil -extract StandardErrorPath raw "$PROD_PLIST" 2>/dev/null)"  # follows whichever prod build the plist runs
+RT="$HOME/.openclaw/runtime/current"
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+oc() { (cd /tmp && NO_COLOR=1 "$RT/bin/bun" "$RT/lib/node_modules/openclaw/openclaw.mjs" "$@"); }
+log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+loaded() { launchctl print "$1" >/dev/null 2>&1; }  # arg: domain/label
+hermes_domain() {  # the launchd domain the Hermes gateway is loaded in, if any: the hermes CLI can
+  for d in "$HU" "$U"; do loaded "$d/$HERMES_LABEL" && { echo "$d"; return 0; }; done; return 1  # re-register it under gui/
+}
+prod_healthy() { curl -s -m 5 http://127.0.0.1:8002/v1/models | grep -q '"id"'; }
+
+stop_port() {  # kill whatever listens on a port (test servers only: 8003 oMLX, 11434 Ollama)
+  local pids; pids="$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null)"
+  [ -z "$pids" ] && return 0
+  log "stopping listener on :$1 (pids: $(echo $pids))"; kill $pids 2>/dev/null
+  for _ in $(seq 1 45); do [ -z "$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null)" ] && return 0; sleep 2; done
+  kill -9 $(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null) 2>/dev/null; sleep 3
+}
+
+suspend_once() {  # args: request-id wait-seconds; records the suspension id and expiry
+  local out sid
+  out="$(oc gateway suspend --request-id "$1" --wait "$2" --timeout $(( ($2 + 30) * 1000 )) --json 2>&1)"
+  echo "$out" >"$ST/openclaw-suspend.json"
+  sid="$(echo "$out" | python3 -I -c 'import json,sys,time
+t=sys.stdin.read(); i=t.find("{")
+try: d=json.loads(t[i:])
+except Exception: d={}
+e=d.get("expiresAtMs")
+open(sys.argv[1],"w").write(time.strftime("%T", time.localtime(e/1000)) if e else "?")
+print(d.get("suspensionId") or "")' "$ST/openclaw-expires")"
+  [ -n "$sid" ] && { grep -qx "$sid" "$ST/openclaw-suspension-ids" 2>/dev/null || echo "$sid" >>"$ST/openclaw-suspension-ids"; return 0; }
+  return 1
+}
+
+case "${1:-status}" in
+down)
+  touch "$ST/window-open"
+  log "== down"
+  # OpenClaw's suspension is a short lease (it lapsed after ~2 min on 2026-12-04), so a detached
+  # renewer re-issues it with the same request id every 45 s while the window is open. Every
+  # suspension id ever returned is recorded, and `up` resumes all of them.
+  rid="bench-window-$(date +%s)"; echo "$rid" >"$ST/openclaw-request-id"; : >"$ST/openclaw-suspension-ids"
+  suspend_once "$rid" 300 && log "OpenClaw gateway suspended ($(tail -1 "$ST/openclaw-suspension-ids"), expires $(cat "$ST/openclaw-expires"))" \
+    || log "WARNING: OpenClaw suspend gave no id: $(head -c 300 "$ST/openclaw-suspend.json")"
+  nohup bash -c "while [ -f '$ST/window-open' ]; do sleep 45; [ -f '$ST/window-open' ] && '$0' renew; done" >/dev/null 2>&1 &
+  log "OpenClaw suspension renewer started (pid $!)"
+  for _ in 1 2 3; do hd="$(hermes_domain)" || break; launchctl bootout "$hd/$HERMES_LABEL" 2>>"$LOG"; log "Hermes gateway stopped ($hd)"; sleep 1; done
+  for _ in $(seq 1 20); do  # prod log quiet for 60 s = nothing in flight
+    idle=$(( $(date +%s) - $(stat -f %m "$PROD_LOG" 2>/dev/null || echo 0) )); [ "$idle" -ge 60 ] && break
+    log "prod oMLX busy (log written ${idle}s ago); waiting"; sleep 15
+  done
+  if loaded "$U/$PROD_LABEL"; then launchctl bootout "$U/$PROD_LABEL" 2>>"$LOG"; log "prod oMLX stopped"; fi
+  "$0" watchdog "${2:-5}"
+  sleep 10; "$0" status ;;
+up)
+  log "== up"
+  stop_port 8003; stop_port 11434
+  loaded "$U/$PROD_LABEL" || { launchctl bootstrap "$U" "$PROD_PLIST" 2>>"$LOG"; log "prod oMLX bootstrapped"; }
+  for _ in $(seq 1 60); do prod_healthy && break; sleep 5; done
+  prod_healthy && log "prod oMLX healthy on :8002" || log "ERROR: prod oMLX not healthy after 5 min"
+  hermes_domain >/dev/null || { launchctl bootstrap "$HU" "$HERMES_PLIST" 2>>"$LOG"; log "Hermes gateway started"; }
+  rm -f "$ST/window-open"   # stops the renewer before we resume
+  if [ -s "$ST/openclaw-suspension-ids" ]; then
+    ok=1
+    for sid in $(sort -u "$ST/openclaw-suspension-ids"); do
+      oc gateway resume "$sid" --json >>"$LOG" 2>&1 || ok=0
+    done
+    [ $ok = 1 ] && { log "OpenClaw gateway resumed ($(sort -u "$ST/openclaw-suspension-ids" | wc -l | tr -d ' ') suspension id(s))"; : >"$ST/openclaw-suspension-ids"; } \
+      || log "ERROR: OpenClaw resume failed for at least one id"
+  fi
+  rm -f "$ST/window-open"; "$0" status ;;
+renew)  # called by the renewer started in `down`
+  rid="$(cat "$ST/openclaw-request-id" 2>/dev/null)"; [ -z "$rid" ] && exit 0
+  suspend_once "$rid" 0 && echo "$(date '+%F %T') renewed OpenClaw suspension ($(tail -1 "$ST/openclaw-suspension-ids"), expires $(cat "$ST/openclaw-expires"))" >>"$ST/renew.log" \
+    || log "WARNING: OpenClaw suspension renewal failed: $(head -c 200 "$ST/openclaw-suspend.json")" ;;
+watchdog)
+  hours="${2:-4}"; deadline=$(( $(date +%s) + hours * 3600 ))
+  echo "$deadline" >"$ST/watchdog-deadline"
+  nohup bash -c "while [ \$(date +%s) -lt $deadline ]; do sleep 60; [ -f '$ST/window-open' ] || exit 0; done
+    [ -f '$ST/window-open' ] && { echo \"\$(date '+%F %T') watchdog deadline reached: restoring\" >>'$LOG'; '$0' up; }" \
+    >/dev/null 2>&1 &
+  log "watchdog armed: restores prod at $(date -r $deadline '+%F %T') unless 'up' runs first (pid $!)" ;;
+status)
+  echo "prod oMLX   : $(loaded $U/$PROD_LABEL && echo loaded || echo stopped), $(prod_healthy && echo 'healthy on :8002' || echo 'no answer on :8002')"
+  echo "Hermes gw   : $(hd="$(hermes_domain)" && echo "running ($hd)" || echo stopped)"
+  echo "OpenClaw gw : $([ -s "$ST/openclaw-suspension-ids" ] && echo "suspended by ops.sh (lease expires $(cat "$ST/openclaw-expires" 2>/dev/null))" || echo 'not suspended by ops.sh')"
+  echo "test :8003  : $(lsof -tiTCP:8003 -sTCP:LISTEN >/dev/null 2>&1 && echo listening || echo free)"
+  echo "ollama      : $(lsof -tiTCP:11434 -sTCP:LISTEN >/dev/null 2>&1 && echo listening || echo free)"
+  [ -f "$ST/window-open" ] && echo "window      : OPEN (watchdog deadline $( [ -f "$ST/watchdog-deadline" ] && date -r "$(cat "$ST/watchdog-deadline")" '+%T' || echo none))"; true
+  ;;
+*) echo "usage: $0 down|up|status|watchdog <hours>"; exit 2 ;;
+esac
