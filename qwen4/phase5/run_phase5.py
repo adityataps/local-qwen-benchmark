@@ -10,7 +10,8 @@ alternates by task and repetition. Results append to runs/phase5/<id>/results.js
 OpenClaw: `openclaw agent exec` with an unsaved --config-override that adds the `omlx-bench` provider
 and points its helper models (compaction, utility, decision) at the same model, with no fallbacks.
 Hermes: the `qwen4bench` profile, set by hermes_profile.py to the same server with no fallbacks.
-With --server-log, each run's requests are counted from the oMLX log by time window.
+With --server-log, each run's requests are counted from the server log: oMLX lines by time window,
+MTPLX lines (JSON, no timestamps) by the part of the log written during the run.
 """
 
 import argparse
@@ -233,21 +234,40 @@ LOGLINE = re.compile(
 )
 
 
-def server_requests(log, t0, t1):
+def log_size(log):
+    return Path(log).stat().st_size if log and Path(log).exists() else 0
+
+
+def server_requests(log, t0, t1, start=0):
+    """Requests the server logged during one run: oMLX lines inside [t0, t1], MTPLX generation events
+    written after byte offset `start` (the log size when the run began)."""
     if not log or not Path(log).exists():
         return None
     n = prompt = gen = 0
     reasons = {}
-    for line in open(log, errors="replace"):
-        m = LOGLINE.match(line)
-        if not m:
-            continue
-        t = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S").timestamp()
-        if t0 - 1 <= t <= t1 + 1:
+    pos = 0
+    with open(log, "rb") as fh:
+        for raw in fh:
+            here, pos = pos, pos + len(raw)
+            line = raw.decode(errors="replace")
+            m = LOGLINE.match(line)
+            if m:
+                t = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S").timestamp()
+                if not t0 - 1 <= t <= t1 + 1:
+                    continue
+                g, p_, why = int(m[2]), int(m[3]), m[4]
+            elif here >= start and '"mtplx_openai_generation"' in line and line.startswith("{"):
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                g, p_, why = ev.get("completion_tokens") or 0, ev.get("prompt_tokens") or 0, ev.get("finish_reason")
+            else:
+                continue
             n += 1
-            gen += int(m[2])
-            prompt += int(m[3])
-            reasons[m[4]] = reasons.get(m[4], 0) + 1
+            gen += g
+            prompt += p_
+            reasons[why] = reasons.get(why, 0) + 1
     return {"requests": n, "prompt_tokens": prompt, "gen_tokens": gen, "finish": reasons}
 
 
@@ -262,6 +282,7 @@ def one(agent, task_id, prompt, fixture, rep, a, root):
         reset_gw(fixture)
     else:
         shutil.copytree(FIX / fixture, work)
+    log0 = log_size(a.server_log)
     t0 = time.time()
     try:
         r = runner(prompt, GW_CWD if agent == "openclaw-gw" else work, out, a)
@@ -291,7 +312,7 @@ def one(agent, task_id, prompt, fixture, rep, a, root):
         "start": round(t0, 1),
         "end": round(t1, 1),
         **{k: v for k, v in r.items() if k != "final"},
-        "server": server_requests(a.server_log, t0, t1),
+        "server": server_requests(a.server_log, t0, t1, log0),
     }
     with open(root / "results.jsonl", "a") as fh:
         fh.write(json.dumps(rec) + "\n")

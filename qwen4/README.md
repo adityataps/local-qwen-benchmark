@@ -48,7 +48,7 @@ All commands run from this folder (`qwen4/`). Every script finds this folder its
 |---|---|---|
 | [`capture/`](capture/) | 1–2 | `phase1_traffic.py`, `phase1_hermes.py`: traffic stats from OpenClaw's `openclaw-agent.sqlite` and Hermes's `state.db` (read-only, metadata only). `capture_openclaw.py`, `capture_hermes.py`: each agent's exact request envelope (system prompt + tools), without inference or config changes. `make_jobs.py`: build the jobs (`--harness openclaw\|hermes`), sized with the Qwen4 tokenizer |
 | [`harness/`](harness/) | 3–5 | `bench.py`: run **one cell** (prime sessions when warm or add a nonce when cold, keep C requests in flight, stream and timestamp tokens, sample memory, parse oMLX MTP stats). `run_cells.py`: a set of cells in a shuffled order with start and end anchors. `start_omlx.sh`: oMLX 0.8.5 test server on `:8003`, MTP on or off, fresh cache per label. `prefill_interference.py`: a cold prompt arriving while a reply streams. `status.py`: live progress |
-| [`windows/`](windows/) | 3–4 | One downtime window each: `run_screen.sh` (Phase 3), `run_final.sh` (Phase 4), `batching_bench.sh` (the 2026-12-06 prod batching check) |
+| [`windows/`](windows/) | 3–4 | One downtime window each: `run_screen.sh` (Phase 3), `run_final.sh` (Phase 4), `batching_bench.sh` (the 2026-12-06 prod batching check), `full_rerun.sh` (every phase and runtime in one window, MTPLX 3.0 included), `rerun_followup.sh` (what a full rerun's cutoff left out, plus Phase 5 on MTPLX) |
 | [`ops/`](ops/) | all | `ops.sh`: take production down for a window and bring it back (suspends OpenClaw with a lease renewed every 45 s, stops Hermes and prod oMLX, arms a watchdog). `cutover.sh`: `apply` / `rollback` of the production switch to oMLX 0.8.5 + Qwen4 MTP on, with backups |
 | [`analysis/`](analysis/) | 3–5 | `screen_summary.py`, `final_summary.py`, `quality.py` (errors, tool calls, empty answers, loops, MTP on vs off agreement), `export_results.py` (rebuild `results/` from `runs/`, metrics only), `Qwen4Experiment.ipynb` (evidence trail) |
 | [`phase5/`](phase5/) | 5 | `make_fixtures.py` (fixtures and answer key), `tasks.json`, `check.py` (automatic scoring), `run_phase5.py` (Hermes, headless OpenClaw, or an OpenClaw test gateway), `hermes_profile.py`, `openclaw_gw_profile.py`, `run_window.sh`, `summarize.py` |
@@ -72,6 +72,10 @@ python3 -I capture/capture_hermes.py --platform discord
 # Phases 3-4, in a downtime window
 ops/ops.sh down && windows/run_screen.sh <run-id> [jobs-file] && windows/run_final.sh <run-id> [jobs-file]; ops/ops.sh up
 python3 -I analysis/final_summary.py runs/<run-id>; python3 -I analysis/quality.py runs/<run-id>
+
+# Everything in one window (takes production down itself; restores it at the end), then the follow-up
+nohup windows/full_rerun.sh <tag> >/dev/null 2>&1 &
+DRY=1 windows/rerun_followup.sh <tag>; nohup windows/rerun_followup.sh <tag> >/dev/null 2>&1 &
 
 # Phase 5
 python3 -I phase5/make_fixtures.py
