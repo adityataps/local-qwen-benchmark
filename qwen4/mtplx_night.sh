@@ -7,12 +7,14 @@
 #   mtplx-dflash   MTPLX 3.0 default: lossless DFlash2 block drafting  (start_mtplx.sh ... block-drafter)
 #   mtplx-mtp      MTPLX 3.0 with the built-in MTP head                 (start_mtplx.sh ... mtp)
 #   mtplx-off      MTPLX 3.0 without speculation                        (start_mtplx.sh ... off)
+#                  (reference for decode speed and reply text only: MTPLX's autoregressive path
+#                  reuses no prefix cache, so its warm cells run cold)
 #   omlx-mtp-on    the production config on the test port, as a same-night control (start_omlx.sh)
 # 1. ops.sh down 10: pause OpenClaw, stop Hermes, stop prod oMLX; watchdog restores prod after 10 h.
 # 2. Repetitions (Phase 4 design): warm thinking-on C1/C2/C4, 3 reps, all four runtimes, order rotated
 #    per rep, identical prompts within a rep (--turn-salt). OpenClaw jobs, then Hermes jobs.
 #    -> runs/mtplx-final-<tag>/, runs/mtplx-hermes-final-<tag>/
-# 3. Screens (Phase 3 design): all 12 cells + anchors for mtplx-dflash and mtplx-off. OpenClaw, then Hermes.
+# 3. Screens (Phase 3 design): all 12 cells + anchors for mtplx-dflash and mtplx-mtp. OpenClaw, then Hermes.
 #    -> runs/mtplx-screen-<tag>/, runs/mtplx-hermes-screen-<tag>/
 # 4. Always (EXIT trap): ops.sh up. No new step starts after 08:00; then it restores and stops.
 # Progress: runs/mtplx-night-<tag>.log. A file runs/mtplx-night-<tag>.done marks the end.
@@ -101,7 +103,7 @@ say "== MTPLX night $TAG start (no new step after $(date -r "$STOP_AT" '+%F %T')
 free_port 8003
 final "mtplx-final-$TAG" private/jobs.json \
   && final "mtplx-hermes-final-$TAG" private/jobs-hermes.json \
-  && screen "mtplx-screen-$TAG" private/jobs.json mtplx-dflash mtplx-off \
-  && screen "mtplx-hermes-screen-$TAG" private/jobs-hermes.json mtplx-dflash mtplx-off
+  && screen "mtplx-screen-$TAG" private/jobs.json mtplx-dflash mtplx-mtp \
+  && screen "mtplx-hermes-screen-$TAG" private/jobs-hermes.json mtplx-dflash mtplx-mtp
 say "== MTPLX night $TAG: steps finished"
 restore
