@@ -2,7 +2,7 @@
 
 Which Qwen4-35B-A3B serving configuration is best for the home lab's two agents, **OpenClaw** and **Hermes**, on the Mac Studio (M4 Max, 128 GB)? It tests the provider-side optimizations, **MTP speculative decoding** and **continuous batching**, against an out-of-the-box Ollama baseline. It then compares the two agents on the same real tasks.
 
-This is a follow-up to the November Qwen3.8 study in the rest of this repository. That code and those results are unchanged; this folder is self-contained.
+This is a follow-up to the November Qwen3.8 study, archived unchanged in [`../qwen3.8-archive/`](../qwen3.8-archive/README.md). This folder is self-contained.
 
 | Runtime | Weights | Role |
 |---|---|---|

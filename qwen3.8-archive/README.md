@@ -1,8 +1,10 @@
-# Local Qwen benchmark
+# Local Qwen benchmark: Qwen3.8 study (archived)
+
+> **Archived 2026-12-10.** This is the November 2026 Qwen3.8 study, moved here unchanged from the repository root. Run its commands from this folder (`cd qwen3.8-archive`); its code finds files relative to this folder. Current work is in [`../qwen4/`](../qwen4/README.md).
 
 **Start here:** the [plain-language results guide](docs/guide/README.md) explains each trial, how to read the numbers, and what the results mean.
 
-**Follow-up (Dec 2026):** the [Qwen4 serving experiment](qwen4/README.md) compares an Ollama baseline with oMLX MTP on and off, and with batching, for OpenClaw. It's in progress and self-contained in `qwen4/`.
+**Follow-up (Dec 2026):** the [Qwen4 serving experiment](../qwen4/README.md) compares an Ollama baseline with oMLX MTP on and off, and with batching, for OpenClaw. It's self-contained in `../qwen4/`.
 
 Measurements of local Qwen serving on a 128 GiB M4 Max Mac Studio, using captured Hermes and OpenClaw prompt envelopes. The harness measures first-token latency, decoding speed, request throughput, cache reuse and answer quality.
 

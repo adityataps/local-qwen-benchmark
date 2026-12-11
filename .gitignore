@@ -23,6 +23,7 @@ MTP_STATUS.md
 
 # Local archives, linked runtime inputs and credentials never belong in Git.
 /local/
+qwen3.8-archive/local/
 /.venv
 /private
 /runs
