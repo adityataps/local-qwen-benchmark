@@ -3,12 +3,12 @@ per cell for the three runtimes.
 
   python3 -I screen_summary.py <run-dir>      e.g. runs/screen-20261204 or results/screen-20261204
 
-Reads <run-dir>/*/summary.json (cells whose name starts with _ are skipped).
+Reads <run-dir>/*/summary.json (runs/ layout) or <run-dir>/*.summary.json (results/ layout); cells whose name starts with _ are skipped.
 """
 import json, glob, os
 import sys; os.chdir(sys.argv[1])
 rows = {}
-for f in glob.glob("*/summary.json"):
+for f in glob.glob("*/summary.json") + glob.glob("*.summary.json"):
     if f.startswith("_"): continue
     s = json.load(open(f)); cell = f'c{s["concurrency"]}-{s["cache"]}-{s["thinking"]}'
     rows.setdefault(cell, {})[s["label"]] = s
