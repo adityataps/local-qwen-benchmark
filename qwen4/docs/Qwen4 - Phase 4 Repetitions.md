@@ -1,6 +1,6 @@
 ---
 created: '2026-12-05'
-modified: '2026-12-05'
+modified: '2026-12-10'
 tags:
   - homelab
   - llm-serving
@@ -27,12 +27,15 @@ The first cell after a server start ran about **13% slow on every runtime**. For
 | Warm, thinking on | Ollama | oMLX MTP off | oMLX MTP on |
 |---|---|---|---|
 | **C1 generation speed** | 94 tok/s | 108 tok/s | **123 tok/s** |
+| **TPOT, C1 / C2 / C4** | 10.7 / 17.1 / 29.7 ms | 9.4 / **13.3** / **21.4** ms | **8.1** / 14.1 / 22.6 ms |
 | C1 total throughput | 83 tok/s | 98 tok/s | **111 tok/s** |
 | C2 total throughput | 106 tok/s | **133 tok/s** | 125 tok/s |
 | C4 total throughput | 127 tok/s (range 90–140) | **168 tok/s** | 161 tok/s |
 | Time to first token, C1 / C2 / C4 | **0.29 / 0.34 / 0.41 s** | 0.45 / 0.91 / 1.25 s | 0.46 / 0.95 / 1.01 s |
 | MTP acceptance, C1 / C2 / C4 | — | — | 70% / 65–71% / 50–64% |
 | Peak wired memory | 38 GiB | 44 GiB | 46 GiB |
+
+TPOT (time per output token) is the average gap between streamed tokens after the first, so lower is better; it is 1000 ÷ the per-request generation speed. Added 2026-12-10 from the stored measurements (`add_tpot.py`); nothing was re-run. Under concurrency, TPOT is per request: each stream slows down while total throughput rises.
 
 - **One request at a time:** MTP on generates **13% faster than MTP off** and **31% faster than Ollama**. The three repetitions agree to within 2%.
 - **Under concurrency:** MTP costs a little. It's 6% behind MTP off at C2 and 4% behind at C4. Screening suggested 18% at C4; most of that gap came from the first-cell effect.

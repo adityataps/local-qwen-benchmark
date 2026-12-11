@@ -1,6 +1,6 @@
 ---
 created: '2026-12-05'
-modified: '2026-12-05'
+modified: '2026-12-10'
 tags:
   - homelab
   - llm-serving
@@ -32,10 +32,13 @@ Both oMLX configurations run up to 4 concurrent requests. Thinking on = `reasoni
 |---|---|---|---|
 | C1 generation speed, thinking on | 95 tok/s | 108 tok/s | **126 tok/s** |
 | C1 generation speed, thinking off | 94 tok/s | 108 tok/s | **126 tok/s** |
+| C1 TPOT, thinking on / off | 10.6 / 10.8 ms | 9.5 / 9.4 ms | **8.1 / 8.0 ms** |
 | C2 total throughput, thinking on / off | 81 / 114 tok/s | **133** / 113 tok/s | 126 / **126** tok/s |
 | C4 total throughput, thinking on / off | 119 / 141 tok/s | **168 / 168** tok/s | 157 / 134 tok/s |
 | Time to first token, median | 0.3–0.6 s | 0.5–1.1 s | 0.5–1.1 s |
 | MTP draft acceptance | — | — | 55–71% |
+
+TPOT (time per output token) is the average gap between streamed tokens after the first, so lower is better; it is 1000 ÷ the per-request generation speed. Added 2026-12-10 from the stored measurements (`add_tpot.py`); nothing was re-run.
 
 - **One request at a time:** MTP on is fastest. It generates 17% faster than MTP off and about 34% faster than Ollama.
 - **Four requests at once:** MTP off has the highest total throughput. When requests are batched, MTP's extra work costs more than it saves, especially with thinking off.
@@ -44,7 +47,7 @@ Both oMLX configurations run up to 4 concurrent requests. Thinking on = `reasoni
 
 ## Cold cells (nothing cached)
 
-About **20 tok/s total for every runtime and concurrency level**. A 25–40K-token prompt is read at about 1.2K tok/s on Ollama and 1.4K tok/s on oMLX. That gives 24–30 s to the first token at C1 and C2, and 50–66 s at C4. MTP still speeds up generation after the prompt is read: 128 tok/s with MTP on, 108 with MTP off, at 75–79% acceptance. But prompt reading dominates, so total throughput doesn't change. **For OpenClaw, keeping the cache warm matters more than any engine setting.**
+About **20 tok/s total for every runtime and concurrency level**. A 25–40K-token prompt is read at about 1.2K tok/s on Ollama and 1.4K tok/s on oMLX. That gives 24–30 s to the first token at C1 and C2, and 50–66 s at C4. MTP still speeds up generation after the prompt is read: 128 tok/s with MTP on, 108 with MTP off, at 75–79% acceptance. But prompt reading dominates, so total throughput doesn't change. It shows in TPOT too: about 8–11 ms at C1, but 45–50 ms at C2 and 86–102 ms at C4, because a stream stalls whenever the server reads another request's prompt. **For OpenClaw, keeping the cache warm matters more than any engine setting.**
 
 ## Memory and quality
 

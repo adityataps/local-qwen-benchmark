@@ -17,6 +17,7 @@
   "ttft_p50_s": 24.694907188415527,
   "e2e_p50_s": 28.721294164657593,
   "decode_tps_p50": 128.28795062915458,
+  "tpot_p50_ms": 7.878322657307066,
   "cached_fraction_mean": 0.0,
   "hit_cap": 12,
   "with_tool_calls": 0,

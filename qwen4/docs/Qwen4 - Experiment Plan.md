@@ -1,6 +1,6 @@
 ---
 created: '2026-12-04'
-modified: '2026-12-05'
+modified: '2026-12-10'
 tags:
   - homelab
   - llm-serving
@@ -51,7 +51,7 @@ Every oMLX cell has a matching Ollama cell with the same concurrency, cache stat
 
 Held fixed everywhere: Qwen4-35B-A3B, 64K context, concurrency cap 4, the same job list, temperature 0 where the workload allows. oMLX only: n-gram table resident (40 GiB peak in screening).
 
-**Metrics** (per request and per run): TTFT, decode tok/s, end-to-end turn latency, makespan of a burst, cached tokens, MTP acceptance rate, peak wired memory, errors, and tool-call validity.
+**Metrics** (per request and per run): TTFT, decode tok/s and TPOT (time per output token, = 1000 ÷ decode tok/s; added 2026-12-10), end-to-end turn latency, makespan of a burst, cached tokens, MTP acceptance rate, peak wired memory, errors, and tool-call validity.
 
 ## Phases
 

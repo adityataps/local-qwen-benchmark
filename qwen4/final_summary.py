@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 run = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "runs/final-20261205"
 LABELS = ["ollama-baseline", "omlx-mtp-off", "omlx-mtp-on"]
 METRICS = [("aggregate_tps", "total tok/s", "{:.0f}"), ("decode_tps_p50", "per-request decode tok/s", "{:.0f}"),
+           ("tpot_p50_ms", "per-request TPOT p50 ms (time per output token = 1000 / decode tok/s)", "{:.2f}"),
            ("ttft_p50_s", "TTFT p50 s", "{:.2f}"), ("cached_fraction_mean", "cached", "{:.2f}")]
 
 data = defaultdict(list)  # (label, cell) -> [(rep, first, summary)]

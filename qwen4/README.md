@@ -17,6 +17,7 @@ Production was switched to the winner on 2026-12-05: **oMLX 0.8.5 + Qwen4-35B-A3
 | Warm, thinking on (Phase 4 means) | Ollama | oMLX MTP off | oMLX MTP on |
 |---|---|---|---|
 | One request, generation (OpenClaw / Hermes jobs) | 94 / 96 tok/s | 108 / 104 | **123 / 120** |
+| One request, TPOT (OpenClaw / Hermes jobs) | 10.7 / 10.5 ms | 9.4 / 9.7 ms | **8.1 / 8.4 ms** |
 | 4 concurrent, total (OpenClaw / Hermes jobs) | 127 / 132 tok/s | **168 / 164** | 161 / 156 |
 
 - **MTP on** generates 13–15% faster than MTP off for a single request, and is 4–6% behind when 2–4 requests overlap. About 90% of real busy time is a single request.

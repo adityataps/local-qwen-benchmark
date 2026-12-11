@@ -1,4 +1,4 @@
-"""Phase 3 screen table: total throughput, decode speed, time to first token, cache share and MTP acceptance
+"""Phase 3 screen table: total throughput, decode speed, TPOT (time per output token, ms), time to first token, cache share and MTP acceptance
 per cell for the three runtimes.
 
   python3 -I screen_summary.py <run-dir>      e.g. runs/screen-20261204 or results/screen-20261204
@@ -14,12 +14,13 @@ for f in glob.glob("*/summary.json"):
     rows.setdefault(cell, {})[s["label"]] = s
 labs = ["ollama-baseline", "omlx-mtp-off", "omlx-mtp-on"]
 def g(r, l, k): return (r.get(l) or {}).get(k) or 0
-print("cell             agg(oll/off/on)        decode p50(oll/off/on)   ttft p50(oll/off/on)    cached(oll/off/on)  acc")
+print("cell             agg(oll/off/on)        decode p50(oll/off/on)   tpot p50 ms(oll/off/on)  ttft p50(oll/off/on)    cached(oll/off/on)  acc")
 for c in sorted(rows, key=lambda x: (x.split("-")[1], x.split("-")[2], x)):
     r = rows[c]
     acc = ((r.get("omlx-mtp-on") or {}).get("server") or {}).get("accept_rate") or 0
     print(f"{c:16} " + "/".join(f"{g(r,l,'aggregate_tps'):6.1f}" for l in labs) + "   "
           + "/".join(f"{g(r,l,'decode_tps_p50'):6.1f}" for l in labs) + "   "
+          + "/".join(f"{g(r,l,'tpot_p50_ms'):6.2f}" for l in labs) + "   "
           + "/".join(f"{g(r,l,'ttft_p50_s'):5.2f}" for l in labs) + "   "
           + "/".join(f"{g(r,l,'cached_fraction_mean'):.2f}" for l in labs) + f"   {acc:.2f}")
 print("peak wired:", {l: round(max(rows[c][l]["peak_wired_gib"] for c in rows if l in rows[c]), 1) for l in labs})

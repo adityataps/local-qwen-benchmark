@@ -130,6 +130,8 @@ def metrics(r):
          "e2e_s": r["t_done"] - r["t_send"]}
     span = (r["t_last"] - r["t_first"]) if r["t_first"] and r["t_last"] else 0
     m["decode_tps"] = (out - 1) / span if out > 1 and span > 0 else None
+    # TPOT (time per output token): the mean gap between streamed tokens after the first, = 1000 / decode_tps
+    m["tpot_ms"] = 1000 * span / (out - 1) if out > 1 and span > 0 else None
     return m
 
 
@@ -260,6 +262,7 @@ def main():
         "ttft_p50_s": med([x["ttft_s"] for x in ok if x["ttft_s"] is not None]),
         "e2e_p50_s": med([x["e2e_s"] for x in ok]),
         "decode_tps_p50": med([x["decode_tps"] for x in ok if x["decode_tps"]]),
+        "tpot_p50_ms": med([x["tpot_ms"] for x in ok if x.get("tpot_ms")]),
         "cached_fraction_mean": (sum((x["cached_tokens"] or 0) / x["prompt_tokens"] for x in ok if x["prompt_tokens"]) / len(ok)) if ok else None,
         "hit_cap": sum(x["completion_tokens"] >= a.max_tokens for x in ok),
         "with_tool_calls": sum(x["tool_calls"] > 0 for x in ok),

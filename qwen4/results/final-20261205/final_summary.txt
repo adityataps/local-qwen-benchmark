@@ -11,6 +11,12 @@ c1-warm-thinkon                 93* / 94 / 95  [94]          108* / 108 / 108*  
 c2-warm-thinkon                 58 / 58* / 60  [59]               76 / 72* / 76  [76]              67* / 67* / 71  [71]
 c4-warm-thinkon                 37 / 32 / 30*  [34]                48 / 47 / 46  [47]                44 / 45 / 45  [44]
 
+per-request TPOT p50 ms (time per output token = 1000 / decode tok/s)   (r1 / r2 / r3; * = first cell after server start)
+cell                                ollama-baseline                      omlx-mtp-off                       omlx-mtp-on
+c1-warm-thinkon     10.87* / 10.69 / 10.69  [10.69]      9.47* / 9.44 / 9.47*  [9.44]       8.21 / 8.06 / 8.22*  [8.14]
+c2-warm-thinkon     17.28 / 17.48* / 16.93  [17.11]   13.34 / 13.97* / 13.34  [13.34]  14.87* / 14.89* / 14.13  [14.13]
+c4-warm-thinkon     27.51 / 31.96 / 35.05*  [29.73]    21.00 / 21.41 / 21.88  [21.43]    22.92 / 22.51 / 22.51  [22.64]
+
 TTFT p50 s   (r1 / r2 / r3; * = first cell after server start)
 cell                                ollama-baseline                      omlx-mtp-off                       omlx-mtp-on
 c1-warm-thinkon         0.29* / 0.29 / 0.29  [0.29]      0.50* / 0.45 / 0.50*  [0.45]       0.46 / 0.46 / 0.50*  [0.46]

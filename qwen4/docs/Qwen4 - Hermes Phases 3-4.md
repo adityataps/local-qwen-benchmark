@@ -1,6 +1,6 @@
 ---
 created: '2026-12-05'
-modified: '2026-12-05'
+modified: '2026-12-10'
 tags:
   - homelab
   - llm-serving
@@ -24,6 +24,7 @@ There were 42 runs (12 cells plus anchors for each of 3 runtimes) with 0 errors,
 | | Ollama | oMLX MTP off | oMLX MTP on |
 |---|---|---|---|
 | C1 warm, generation speed | 99 tok/s | 104 tok/s | **118 tok/s** |
+| C1 warm, TPOT | 10.2 ms | 9.6 ms | **8.6 ms** |
 | C4 warm thinking-on, total throughput | 84 tok/s (10 s to first token, 93% cached) | 147 tok/s | **152 tok/s** |
 | C1 cold, total throughput | 13 tok/s | **15 tok/s** | 14 tok/s |
 | C1 cold, time to first token | 37 s | **32.5 s** | 34 s |
@@ -38,6 +39,7 @@ The design is the same as OpenClaw's: warm, thinking on, C1/C2/C4 × 3 runtimes 
 | Warm, thinking on | Ollama | oMLX MTP off | oMLX MTP on |
 |---|---|---|---|
 | **C1 generation speed** | 96 tok/s | 104 tok/s | **120 tok/s** |
+| **TPOT, C1 / C2 / C4** | 10.5 / 16.6 / 27.5 ms | 9.7 / **13.7** / **21.7** ms | **8.4** / 14.7 / 23.0 ms |
 | C1 total throughput | 92 tok/s | 96 tok/s | **109 tok/s** |
 | C2 total throughput | 117 tok/s | **131 tok/s** | 123 tok/s |
 | C4 total throughput | 132 tok/s (range 96–147) | **164 tok/s** | 156 tok/s |
