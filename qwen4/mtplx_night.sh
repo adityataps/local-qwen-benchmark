@@ -1,7 +1,7 @@
 #!/bin/bash
 # Overnight MTPLX 3.0 vs oMLX test window (2026-12-10): repetitions first, then screens, both agents' jobs.
 #
-#   nohup ./mtplx_night.sh [date-tag] >/dev/null 2>&1 &      (about 6.5 h; detached)
+#   [STOP_AT=HH:MM] nohup ./mtplx_night.sh [date-tag] >/dev/null 2>&1 &      (about 6.5 h; detached)
 #
 # Runtimes (one fresh server each, :8003):
 #   mtplx-dflash   MTPLX 3.0 default: lossless DFlash2 block drafting  (start_mtplx.sh ... block-drafter)
@@ -16,7 +16,7 @@
 #    -> runs/mtplx-final-<tag>/, runs/mtplx-hermes-final-<tag>/
 # 3. Screens (Phase 3 design): all 12 cells + anchors for mtplx-dflash and mtplx-mtp. OpenClaw, then Hermes.
 #    -> runs/mtplx-screen-<tag>/, runs/mtplx-hermes-screen-<tag>/
-# 4. Always (EXIT trap): ops.sh up. No new step starts after 08:00; then it restores and stops.
+# 4. Always (EXIT trap): ops.sh up. No new step starts after STOP_AT (default 08:00); then it restores and stops.
 # Progress: runs/mtplx-night-<tag>.log. A file runs/mtplx-night-<tag>.done marks the end.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
@@ -24,7 +24,8 @@ export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 TAG="${1:-$(date +%Y%m%d)}"
 LOG="runs/mtplx-night-$TAG.log"; DONE="runs/mtplx-night-$TAG.done"
-STOP_AT=$(date -j -v+1d -f '%H:%M' '08:00' +%s 2>/dev/null); [ "$(date +%H)" -lt 8 ] && STOP_AT=$(date -j -f '%H:%M' '08:00' +%s)
+STOP_HHMM="${STOP_AT:-08:00}"   # no new step after this clock time (next occurrence); override with STOP_AT=HH:MM
+STOP_AT=$(date -j -f '%H:%M' "$STOP_HHMM" +%s); [ "$STOP_AT" -le "$(date +%s)" ] && STOP_AT=$(date -j -v+1d -f '%H:%M' "$STOP_HHMM" +%s)
 CELLS=c1-warm-thinkon,c2-warm-thinkon,c4-warm-thinkon
 MODEL_OMLX=Qwen4-35B-A3B-oQ4e-mtp
 say() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
@@ -68,7 +69,7 @@ final() {  # run-id jobs
            "3 mtplx-off omlx-mtp-on mtplx-dflash mtplx-mtp"; do
     set -- $r; local rep=$1; shift
     for rt in "$@"; do
-      late && { say "08:00 reached: skipping the rest"; return 1; }
+      late && { say "$STOP_HHMM reached: skipping the rest"; return 1; }
       local srv="$(basename "$run")-r$rep-$rt"
       say "r$rep: $rt"
       start_server "$srv" "$rt" || continue
@@ -84,7 +85,7 @@ final() {  # run-id jobs
 screen() {  # run-id jobs runtime...
   local run=$1 jobs=$2; shift 2
   for rt in "$@"; do
-    late && { say "08:00 reached: skipping the rest"; return 1; }
+    late && { say "$STOP_HHMM reached: skipping the rest"; return 1; }
     local srv="$(basename "$run")-$rt"
     say "== screen $run: $rt ($jobs)"
     start_server "$srv" "$rt" || continue
