@@ -96,7 +96,8 @@ screen() {  # run-id jobs runtime...
   done
 }
 
-trap restore EXIT INT TERM
+trap restore EXIT
+trap 'exit 1' INT TERM   # a stop signal exits, and the EXIT trap restores production
 caffeinate -dimsu -w $$ &
 say "== MTPLX night $TAG start (no new step after $(date -r "$STOP_AT" '+%F %T'))"
 ./ops.sh down 10 >>"$LOG" 2>&1
