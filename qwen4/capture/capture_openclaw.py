@@ -20,7 +20,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 PRIVATE = HERE / "private"
 HOME = Path.home()
 PROVIDER, MODEL = "omlx-macstudio", "Qwen3.8-Flash-Next-oQ4e-mtp"

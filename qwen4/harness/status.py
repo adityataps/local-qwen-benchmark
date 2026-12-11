@@ -1,7 +1,7 @@
 """Live status of the screening run.
 
-  python3 -I status.py [--run-id screen-20261204]           one snapshot
-  while true; do clear; python3 -I status.py; sleep 10; done   live view
+  python3 -I harness/status.py [--run-id screen-20261204]           one snapshot
+  while true; do clear; python3 -I harness/status.py; sleep 10; done   live view
 
 Shows: service state (ops.sh), memory now, each runtime config's progress through its plan,
 the cell in flight (requests done, elapsed), what the server is doing right now, and a table
@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 RUNS = HERE / "runs"
 
 
@@ -68,7 +68,7 @@ def main():
     a = ap.parse_args()
     run = RUNS / a.run_id
     print(f"{datetime.now():%F %T}   run {a.run_id}   memory: {mem()}")
-    print(sh(str(HERE / "ops.sh"), "status").rstrip())
+    print(sh(str(HERE / "ops/ops.sh"), "status").rstrip())
     print()
     for plan_f in sorted(run.glob("*.plan.json")):
         label = plan_f.name.removesuffix(".plan.json")

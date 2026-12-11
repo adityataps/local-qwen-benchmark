@@ -4,7 +4,7 @@ A cell = the 12 jobs from private/jobs.json, sent to one OpenAI-compatible serve
 (concurrency, cache, thinking) setting. Runtime-side settings (MTP on/off, which server)
 are whatever the server was started with; `--label` records them.
 
-  python3 -I bench.py --base-url http://127.0.0.1:8003/v1 --model Qwen4-35B-A3B-oQ4e-mtp \
+  python3 -I harness/bench.py --base-url http://127.0.0.1:8003/v1 --model Qwen4-35B-A3B-oQ4e-mtp \
       --label omlx-mtp-on --concurrency 4 --cache warm --thinking on --out runs/<run-id>
 
 What it does
@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 
 
 # ---------------------------------------------------------------- memory sampler

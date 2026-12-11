@@ -1,6 +1,6 @@
 """Phase 2 for Hermes: build Hermes's real request envelope (system prompt + tools) offline.
 
-  python3 -I capture_hermes.py [--platform discord]
+  python3 -I capture/capture_hermes.py [--platform discord]
 
 Uses Hermes's own prompt-inspection agent (hermes_cli.prompt_size._build_inspection_agent): an offline
 AIAgent with a dummy key and URL, whose toolsets resolve the way the gateway resolves them, so the
@@ -15,7 +15,7 @@ import sqlite3
 import subprocess
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 H = Path.home() / ".hermes"
 CODE = r"""import json, sys
 sys.path.insert(0, str(__import__("pathlib").Path.home() / ".hermes/hermes-agent"))

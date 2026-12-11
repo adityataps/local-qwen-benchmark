@@ -1,7 +1,7 @@
 """Phase 3 screen table: total throughput, decode speed, TPOT (time per output token, ms), time to first token, cache share and MTP acceptance
 per cell for the three runtimes.
 
-  python3 -I screen_summary.py <run-dir>      e.g. runs/screen-20261204 or results/screen-20261204
+  python3 -I analysis/screen_summary.py <run-dir>      e.g. runs/screen-20261204 or results/screen-20261204
 
 Reads <run-dir>/*/summary.json (runs/ layout) or <run-dir>/*.summary.json (results/ layout); cells whose name starts with _ are skipped.
 """

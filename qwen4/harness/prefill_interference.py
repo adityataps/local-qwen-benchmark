@@ -11,7 +11,7 @@ while the cold prompt was being read, total stall (sum of gaps > 0.5 s) in that 
 stream's tokens/s in that window vs before it. With chunked prefill off, expect one long stall about
 as long as the cold prompt's read time; with it on, expect a slower but continuous warm stream.
 
-  python3 -I prefill_interference.py --base-url http://127.0.0.1:8002/v1 --model Qwen4-35B-A3B-oQ4e-mtp \
+  python3 -I harness/prefill_interference.py --base-url http://127.0.0.1:8002/v1 --model Qwen4-35B-A3B-oQ4e-mtp \
       --label chunked-on --reps 3 --out runs/<run-id>
 Stdlib only.
 """
@@ -25,7 +25,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 LONG_ASK = (
     "Without calling any tools, write a numbered list of 300 distinct, practical Linux and homelab "
     "troubleshooting tips, one short line each. Do not stop early."
