@@ -1,13 +1,13 @@
 #!/bin/bash
 # Start an MTPLX 3.0 test server for Qwen4 on :8003 with a chosen speculation mode.
 #
-#   start_mtplx.sh <label> <speculation>      speculation: block-drafter | mtp | off
-#   start_mtplx.sh mtplx-dflash block-drafter  (v3's default on this Mac: lossless DFlash2 block drafting)
-#   start_mtplx.sh mtplx-mtp    mtp            (built-in MTP head)
-#   start_mtplx.sh mtplx-off    off            (target-only autoregressive decoding)
+#   harness/start_mtplx.sh <label> <speculation>      speculation: block-drafter | mtp | off
+#   harness/start_mtplx.sh mtplx-dflash block-drafter  (v3's default on this Mac: lossless DFlash2 block drafting)
+#   harness/start_mtplx.sh mtplx-mtp    mtp            (built-in MTP head)
+#   harness/start_mtplx.sh mtplx-off    off            (target-only autoregressive decoding)
 #
-# Same envelope as start_omlx.sh: 64K context and a fresh server per label, with its own SSD
-# SessionBank directory (like start_omlx.sh's per-server paged SSD cache), so no prefix cache carries
+# Same envelope as harness/start_omlx.sh: 64K context and a fresh server per label, with its own SSD
+# SessionBank directory (like harness/start_omlx.sh's per-server paged SSD cache), so no prefix cache carries
 # over between servers. Everything else is MTPLX's out-of-the-box default, the same one `mtplx start
 # hermes` uses: lossless (no S-Mode), the n-gram table streamed from SSD, and the SERIAL scheduler,
 # which runs one request at a time and queues the rest (v3's public modes are serial, ar_batch and
@@ -16,7 +16,7 @@
 # Prints the server log path, which bench.py parses for MTP stats when it can.
 set -eu
 LABEL="$1"; SPEC="$2"
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the qwen4/ folder
 V="$HOME/.local/share/llm-serving-trial/mtplx-v3"
 MODEL_DIR="$V/models/Qwen4-35B-A3B-MTPLX-Optimized-Speed"
 MODEL_ID=Qwen4-35B-A3B-MTPLX
