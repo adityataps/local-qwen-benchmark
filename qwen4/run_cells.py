@@ -9,7 +9,14 @@ noise and drift level for this window. The start anchor also carries the server 
 Anchors go in runs/_anchors/ so the notebook's screening tables don't double-count them.
 Each cell is a separate bench.py process, logged to runs/<run-id>/<label>.window.log.
 """
-import argparse, itertools, json, random, subprocess, sys, time
+
+import argparse
+import itertools
+import json
+import random
+import subprocess
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -26,7 +33,9 @@ def main():
     ap.add_argument("--effort-off", default="off", help="reasoning_effort for thinking off (Ollama: none)")
     ap.add_argument("--seed", type=int, default=20261204)
     ap.add_argument("--only", help="comma list of cells to run, e.g. c1-warm-thinkon (reruns)")
-    ap.add_argument("--jobs", help="job file for bench.py (default private/jobs.json = OpenClaw; private/jobs-hermes.json = Hermes)")
+    ap.add_argument(
+        "--jobs", help="job file for bench.py (default private/jobs.json = OpenClaw; private/jobs-hermes.json = Hermes)"
+    )
     ap.add_argument("--turn-salt", help="passed to bench.py as <salt>-<cell>: identical warm prompts across runtimes")
     a = ap.parse_args()
 
@@ -37,7 +46,8 @@ def main():
     def say(msg):
         line = f"{datetime.now():%F %T} {msg}"
         print(line, flush=True)
-        log.write(line + "\n"); log.flush()
+        log.write(line + "\n")
+        log.flush()
 
     cells = [(c, cache, th) for c, cache, th in itertools.product([1, 2, 4], ["warm", "cold"], ["on", "off"])]
     random.Random(f"{a.seed}-{a.label}").shuffle(cells)
@@ -53,8 +63,27 @@ def main():
 
     for i, (kind, (c, cache, th)) in enumerate(plan, 1):
         out = run if kind == "cell" else HERE / "runs" / "_anchors" / a.run_id / f"{a.label}-{kind}"
-        cmd = [sys.executable, "-I", str(HERE / "bench.py"), "--base-url", a.base_url, "--model", a.model,
-               "--label", a.label, "--concurrency", str(c), "--cache", cache, "--thinking", th, "--out", str(out), "--effort-off", a.effort_off]
+        cmd = [
+            sys.executable,
+            "-I",
+            str(HERE / "bench.py"),
+            "--base-url",
+            a.base_url,
+            "--model",
+            a.model,
+            "--label",
+            a.label,
+            "--concurrency",
+            str(c),
+            "--cache",
+            cache,
+            "--thinking",
+            th,
+            "--out",
+            str(out),
+            "--effort-off",
+            a.effort_off,
+        ]
         if a.server_log:
             cmd += ["--server-log", a.server_log]
         if a.jobs:
@@ -70,11 +99,13 @@ def main():
         (out / f"{a.label}__{name((c, cache, th))}" / "bench.stdout").write_text(p.stdout + p.stderr)
         try:
             s = json.loads((out / f"{a.label}__{name((c, cache, th))}" / "summary.json").read_text())
-            say(f"    done in {time.time() - t:.0f}s: errors {s['errors']}, hit_cap {s['hit_cap']}/{s['jobs']}, "
+            say(
+                f"    done in {time.time() - t:.0f}s: errors {s['errors']}, hit_cap {s['hit_cap']}/{s['jobs']}, "
                 f"makespan {s['makespan_s']:.0f}s, agg {s['aggregate_tps']:.1f} tok/s, ttft p50 {s['ttft_p50_s'] or 0:.2f}s, "
                 f"decode p50 {s['decode_tps_p50'] or 0:.1f} tok/s, cached {s['cached_fraction_mean'] or 0:.2f}, "
                 f"peak wired {s['peak_wired_gib']:.1f} GiB"
-                + (f", MTP accept {s['server']['accept_rate'] or 0:.2f}" if s.get("server") else ""))
+                + (f", MTP accept {s['server']['accept_rate'] or 0:.2f}" if s.get("server") else "")
+            )
         except Exception as e:
             say(f"    FAILED (rc {p.returncode}): {e}; tail: {(p.stdout + p.stderr)[-400:]}")
     say(f"== {a.label}: finished")

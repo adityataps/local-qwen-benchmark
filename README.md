@@ -8,3 +8,10 @@ Benchmarks of local Qwen serving on a 128 GiB M4 Max Mac Studio, for the home la
 | [`qwen3.8-archive/`](qwen3.8-archive/README.md) | **Qwen3.8 study (Nov 2026).** oMLX, MTPLX and Ollama compared on Qwen3.8 Flash-Next: native kernels, MTP metadata repair, cold and warm replay, answer evaluation. | Archived |
 
 Each folder is self-contained, with its own README, code, results and notes. Raw runs, captured agent prompts and replies stay out of Git (see `.gitignore`).
+
+Python is linted and formatted with [Ruff](https://docs.astral.sh/ruff/) (config in `ruff.toml`; the archived study is excluded). From the repo root:
+
+```bash
+uvx ruff check .
+uvx ruff format .
+```

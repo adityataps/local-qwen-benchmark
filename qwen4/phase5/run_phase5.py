@@ -12,7 +12,15 @@ and points its helper models (compaction, utility, decision) at the same model, 
 Hermes: the `qwen4bench` profile, set by hermes_profile.py to the same server with no fallbacks.
 With --server-log, each run's requests are counted from the oMLX log by time window.
 """
-import argparse, json, re, shutil, sqlite3, subprocess, sys, time
+
+import argparse
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -21,53 +29,118 @@ Q = HERE.parent
 FIX = HERE / "fixtures"
 TASKS = json.loads((HERE / "tasks.json").read_text())
 HERMES_DB = Path.home() / ".hermes/profiles/qwen4bench/state.db"
-GW_DIR = Path.home() / ".openclaw-qwen4bench"          # OpenClaw bench profile (openclaw_gw_profile.py)
-GW_CWD = Q / "runs/phase5/gw-cwd"                       # the bench gateway agent's fixed working directory
+GW_DIR = Path.home() / ".openclaw-qwen4bench"  # OpenClaw bench profile (openclaw_gw_profile.py)
+GW_CWD = Q / "runs/phase5/gw-cwd"  # the bench gateway agent's fixed working directory
 TIMEOUT = 600
 
 
 def openclaw_override(base_url, model):
     m = f"omlx-bench/{model}"
-    prov = {"baseUrl": base_url, "api": "openai-completions", "apiKey": "local-bench", "timeoutSeconds": TIMEOUT,
-            "models": [{"id": model, "name": "bench", "api": "openai-completions", "reasoning": True, "input": ["text"],
-                        "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}, "contextWindow": 65536,
-                        "contextTokens": 65536, "maxTokens": 16384, "compat": {"sendSessionAffinityHeaders": True}}]}
-    return {"models": {"providers": {"omlx-bench": prov}},
-            "agents": {"defaults": {"model": {"primary": m, "fallbacks": []},
-                                    "compaction": {"model": m},
-                                    "utilityModel": {"primary": m, "fallbacks": []},
-                                    "decisionModel": m}}}
+    prov = {
+        "baseUrl": base_url,
+        "api": "openai-completions",
+        "apiKey": "local-bench",
+        "timeoutSeconds": TIMEOUT,
+        "models": [
+            {
+                "id": model,
+                "name": "bench",
+                "api": "openai-completions",
+                "reasoning": True,
+                "input": ["text"],
+                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+                "contextWindow": 65536,
+                "contextTokens": 65536,
+                "maxTokens": 16384,
+                "compat": {"sendSessionAffinityHeaders": True},
+            }
+        ],
+    }
+    return {
+        "models": {"providers": {"omlx-bench": prov}},
+        "agents": {
+            "defaults": {
+                "model": {"primary": m, "fallbacks": []},
+                "compaction": {"model": m},
+                "utilityModel": {"primary": m, "fallbacks": []},
+                "decisionModel": m,
+            }
+        },
+    }
 
 
 def run_openclaw(prompt, work, out, a):
-    cmd = ["openclaw", "agent", "exec", "--config-override", json.dumps(openclaw_override(a.base_url, a.model)),
-           "--model", f"omlx-bench/{a.model}", "--thinking", "medium", "--cwd", str(work),
-           "--timeout", str(TIMEOUT), "--json", prompt]
+    cmd = [
+        "openclaw",
+        "agent",
+        "exec",
+        "--config-override",
+        json.dumps(openclaw_override(a.base_url, a.model)),
+        "--model",
+        f"omlx-bench/{a.model}",
+        "--thinking",
+        "medium",
+        "--cwd",
+        str(work),
+        "--timeout",
+        str(TIMEOUT),
+        "--json",
+        prompt,
+    ]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT + 60)
-    (out / "agent.json").write_text(p.stdout); (out / "agent.err").write_text(p.stderr)
+    (out / "agent.json").write_text(p.stdout)
+    (out / "agent.err").write_text(p.stderr)
     try:
         d = json.loads(p.stdout)
     except ValueError:
         return {"rc": p.returncode, "final": "", "error": "no JSON output"}
     u = d.get("usage") or {}
     ts = d.get("toolSummary") or {}
-    return {"rc": p.returncode, "final": d.get("final") or "", "ok": d.get("ok"), "status": d.get("status"),
-            "provider": d.get("provider"), "model": d.get("model"), "model_calls": d.get("assistantTurns"),
-            "input": u.get("input"), "cache_read": u.get("cacheRead"), "output": u.get("output"),
-            "reasoning": u.get("reasoningTokens"), "tool_calls": ts.get("calls"), "tool_failures": ts.get("failures"),
-            "tools": ts.get("tools")}
+    return {
+        "rc": p.returncode,
+        "final": d.get("final") or "",
+        "ok": d.get("ok"),
+        "status": d.get("status"),
+        "provider": d.get("provider"),
+        "model": d.get("model"),
+        "model_calls": d.get("assistantTurns"),
+        "input": u.get("input"),
+        "cache_read": u.get("cacheRead"),
+        "output": u.get("output"),
+        "reasoning": u.get("reasoningTokens"),
+        "tool_calls": ts.get("calls"),
+        "tool_failures": ts.get("failures"),
+        "tools": ts.get("tools"),
+    }
 
 
 def run_openclaw_gw(prompt, work, out, a):
     """OpenClaw through a running bench gateway (`openclaw --profile qwen4bench gateway run`), new session per run."""
     import uuid
-    cmd = ["openclaw", "--profile", "qwen4bench", "agent", "--agent", "main", "--session-id", str(uuid.uuid4()),
-           "--thinking", "medium", "--timeout", str(TIMEOUT), "--json", "-m", prompt]
+
+    cmd = [
+        "openclaw",
+        "--profile",
+        "qwen4bench",
+        "agent",
+        "--agent",
+        "main",
+        "--session-id",
+        str(uuid.uuid4()),
+        "--thinking",
+        "medium",
+        "--timeout",
+        str(TIMEOUT),
+        "--json",
+        "-m",
+        prompt,
+    ]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT + 60, cwd="/tmp")
-    (out / "agent.json").write_text(p.stdout); (out / "agent.err").write_text(p.stderr)
+    (out / "agent.json").write_text(p.stdout)
+    (out / "agent.err").write_text(p.stderr)
     t = p.stdout
     try:
-        d = json.loads(t[t.find("{"):t.rfind("}") + 1])
+        d = json.loads(t[t.find("{") : t.rfind("}") + 1])
     except ValueError:
         return {"rc": p.returncode, "final": "", "error": "no JSON output"}
     r = d.get("result") if isinstance(d.get("result"), dict) else d
@@ -77,11 +150,22 @@ def run_openclaw_gw(prompt, work, out, a):
     pay = r.get("payloads") or []
     final = r.get("final") or "\n".join(x.get("text") or "" for x in pay if isinstance(x, dict))
     ts = r.get("toolSummary") or meta.get("toolSummary") or {}
-    return {"rc": p.returncode, "final": final, "ok": d.get("status", "ok") in ("ok", "completed"), "status": d.get("status"),
-            "provider": am.get("provider") or r.get("provider"), "model": am.get("model") or r.get("model"),
-            "model_calls": r.get("assistantTurns") or am.get("assistantTurns"), "input": u.get("input"),
-            "cache_read": u.get("cacheRead"), "output": u.get("output"), "reasoning": u.get("reasoningTokens"),
-            "tool_calls": ts.get("calls"), "tool_failures": ts.get("failures"), "tools": ts.get("tools")}
+    return {
+        "rc": p.returncode,
+        "final": final,
+        "ok": d.get("status", "ok") in ("ok", "completed"),
+        "status": d.get("status"),
+        "provider": am.get("provider") or r.get("provider"),
+        "model": am.get("model") or r.get("model"),
+        "model_calls": r.get("assistantTurns") or am.get("assistantTurns"),
+        "input": u.get("input"),
+        "cache_read": u.get("cacheRead"),
+        "output": u.get("output"),
+        "reasoning": u.get("reasoningTokens"),
+        "tool_calls": ts.get("calls"),
+        "tool_failures": ts.get("failures"),
+        "tools": ts.get("tools"),
+    }
 
 
 def reset_gw(fixture):
@@ -115,32 +199,55 @@ def run_hermes(prompt, work, out, a):
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
         rc, stdout, stderr = p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired as e:
-        rc, stdout, stderr = "timeout", (e.stdout or b"").decode(errors="replace"), (e.stderr or b"").decode(errors="replace")
-    (out / "agent.out").write_text(stdout); (out / "agent.err").write_text(stderr)
+        rc, stdout, stderr = (
+            "timeout",
+            (e.stdout or b"").decode(errors="replace"),
+            (e.stderr or b"").decode(errors="replace"),
+        )
+    (out / "agent.out").write_text(stdout)
+    (out / "agent.err").write_text(stderr)
     u = json.loads(usage.read_text()) if usage.exists() else {}
     calls, fails, tools = hermes_tools(u.get("session_id"))
     aux = u.get("auxiliary") or {}
-    return {"rc": rc, "final": stdout.strip(), "ok": u.get("completed") and not u.get("failed"),
-            "status": u.get("turn_exit_reason"), "provider": u.get("provider"), "model": u.get("model"),
-            "model_calls": u.get("api_calls"), "aux_calls": aux.get("api_calls"), "input": u.get("input_tokens"),
-            "cache_read": u.get("cache_read_tokens"), "output": u.get("output_tokens"),
-            "reasoning": u.get("reasoning_tokens"), "tool_calls": calls, "tool_failures": fails, "tools": tools}
+    return {
+        "rc": rc,
+        "final": stdout.strip(),
+        "ok": u.get("completed") and not u.get("failed"),
+        "status": u.get("turn_exit_reason"),
+        "provider": u.get("provider"),
+        "model": u.get("model"),
+        "model_calls": u.get("api_calls"),
+        "aux_calls": aux.get("api_calls"),
+        "input": u.get("input_tokens"),
+        "cache_read": u.get("cache_read_tokens"),
+        "output": u.get("output_tokens"),
+        "reasoning": u.get("reasoning_tokens"),
+        "tool_calls": calls,
+        "tool_failures": fails,
+        "tools": tools,
+    }
 
 
-LOGLINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ - omlx\.server - INFO - Chat completion: .*?(\d+) tokens in .*?prompt: (\d+), finish_reason=(\w+)")
+LOGLINE = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ - omlx\.server - INFO - Chat completion: .*?(\d+) tokens in .*?prompt: (\d+), finish_reason=(\w+)"
+)
 
 
 def server_requests(log, t0, t1):
     if not log or not Path(log).exists():
         return None
-    n = prompt = gen = 0; reasons = {}
+    n = prompt = gen = 0
+    reasons = {}
     for line in open(log, errors="replace"):
         m = LOGLINE.match(line)
         if not m:
             continue
         t = datetime.strptime(m[1], "%Y-%m-%d %H:%M:%S").timestamp()
         if t0 - 1 <= t <= t1 + 1:
-            n += 1; gen += int(m[2]); prompt += int(m[3]); reasons[m[4]] = reasons.get(m[4], 0) + 1
+            n += 1
+            gen += int(m[2])
+            prompt += int(m[3])
+            reasons[m[4]] = reasons.get(m[4], 0) + 1
     return {"requests": n, "prompt_tokens": prompt, "gen_tokens": gen, "finish": reasons}
 
 
@@ -166,18 +273,35 @@ def one(agent, task_id, prompt, fixture, rep, a, root):
     (out / "answer.txt").write_text(r.get("final") or "")
     verdict = {"pass": None, "why": "warm-up (not scored)"}
     if task_id != "warmup":
-        v = subprocess.run([sys.executable, "-I", str(HERE / "check.py"), task_id, str(work), str(out / "answer.txt")],
-                           capture_output=True, text=True)
-        verdict = json.loads(v.stdout) if v.stdout.strip() else {"pass": False, "why": f"checker failed: {v.stderr[-200:]}"}
-    rec = {"rep": rep, "agent": agent, "task": task_id, "pass": verdict["pass"], "why": verdict["why"],
-           "wall_s": round(t1 - t0, 1), "start": round(t0, 1), "end": round(t1, 1),
-           **{k: v for k, v in r.items() if k != "final"}, "server": server_requests(a.server_log, t0, t1)}
+        v = subprocess.run(
+            [sys.executable, "-I", str(HERE / "check.py"), task_id, str(work), str(out / "answer.txt")],
+            capture_output=True,
+            text=True,
+        )
+        verdict = (
+            json.loads(v.stdout) if v.stdout.strip() else {"pass": False, "why": f"checker failed: {v.stderr[-200:]}"}
+        )
+    rec = {
+        "rep": rep,
+        "agent": agent,
+        "task": task_id,
+        "pass": verdict["pass"],
+        "why": verdict["why"],
+        "wall_s": round(t1 - t0, 1),
+        "start": round(t0, 1),
+        "end": round(t1, 1),
+        **{k: v for k, v in r.items() if k != "final"},
+        "server": server_requests(a.server_log, t0, t1),
+    }
     with open(root / "results.jsonl", "a") as fh:
         fh.write(json.dumps(rec) + "\n")
     srv = rec["server"] or {}
-    print(f"{datetime.now():%F %T} r{rep} {agent:<8} {task_id:<6} {'PASS' if rec['pass'] else ('----' if rec['pass'] is None else 'FAIL')} "
-          f"{rec['wall_s']:>6.1f}s calls {r.get('model_calls')} tools {r.get('tool_calls')}/{r.get('tool_failures')} "
-          f"think {r.get('reasoning')} srv {srv.get('requests', '-')} via {r.get('provider')}  {verdict['why'][:90]}", flush=True)
+    print(
+        f"{datetime.now():%F %T} r{rep} {agent:<8} {task_id:<6} {'PASS' if rec['pass'] else ('----' if rec['pass'] is None else 'FAIL')} "
+        f"{rec['wall_s']:>6.1f}s calls {r.get('model_calls')} tools {r.get('tool_calls')}/{r.get('tool_failures')} "
+        f"think {r.get('reasoning')} srv {srv.get('requests', '-')} via {r.get('provider')}  {verdict['why'][:90]}",
+        flush=True,
+    )
     return rec
 
 
@@ -196,10 +320,16 @@ def main():
     root.mkdir(parents=True, exist_ok=True)
     agents = a.agents.split(",")
     tasks = [t for t in TASKS["tasks"] if not a.tasks or t["id"] in a.tasks.split(",")]
-    print(f"{datetime.now():%F %T} == phase5 {a.run_id}: {len(tasks)} tasks x {agents} x {a.reps} reps on {a.base_url} ({a.model})", flush=True)
+    print(
+        f"{datetime.now():%F %T} == phase5 {a.run_id}: {len(tasks)} tasks x {agents} x {a.reps} reps on {a.base_url} ({a.model})",
+        flush=True,
+    )
     if "hermes" in agents:
-        subprocess.run([sys.executable, "-I", str(HERE / "hermes_profile.py"), a.base_url, a.model], check=True,
-                       stdout=subprocess.DEVNULL)
+        subprocess.run(
+            [sys.executable, "-I", str(HERE / "hermes_profile.py"), a.base_url, a.model],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
     if not a.no_warmup:
         w = TASKS["warmup"]
         for ag in agents:

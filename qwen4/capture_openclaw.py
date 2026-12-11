@@ -11,7 +11,12 @@ Output (private/, mode 700):
   openclaw-headers.json   request headers (auth redacted)
   openclaw-envelope.json  system/developer messages + tools (the reusable part)
 """
-import json, os, subprocess, sys, threading
+
+import json
+import os
+import subprocess
+import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -40,14 +45,20 @@ class Capture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        headers = {k: ("<redacted>" if k.lower() in ("authorization", "x-api-key") else v)
-                   for k, v in self.headers.items()}
+        headers = {
+            k: ("<redacted>" if k.lower() in ("authorization", "x-api-key") else v) for k, v in self.headers.items()
+        }
         captures.append({"path": self.path, "headers": headers, "body": body})
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        chunk = {"id": "chatcmpl-capture", "object": "chat.completion.chunk", "created": 0, "model": MODEL,
-                 "choices": [{"index": 0, "delta": {"role": "assistant", "content": "CAPTURED"}, "finish_reason": None}]}
+        chunk = {
+            "id": "chatcmpl-capture",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": MODEL,
+            "choices": [{"index": 0, "delta": {"role": "assistant", "content": "CAPTURED"}, "finish_reason": None}],
+        }
         self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
         chunk["choices"] = [{"index": 0, "delta": {}, "finish_reason": "stop"}]
         chunk["usage"] = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
@@ -61,10 +72,25 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Capture)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     override = {"models": {"providers": {PROVIDER: {"baseUrl": f"http://127.0.0.1:{srv.server_port}/v1"}}}}
-    cmd = [str(RT / "bin/bun"), str(RT / "lib/node_modules/openclaw/openclaw.mjs"), "agent", "exec",
-           "--config-override", json.dumps(override), "--state-dir", str(state), "--cwd", str(WORKSPACE),
-           "--model", f"{PROVIDER}/{MODEL}", "--timeout", "120", "--json", *EXTRA,
-           "Reply with the single word CAPTURED. Do not call tools or change memory or files."]
+    cmd = [
+        str(RT / "bin/bun"),
+        str(RT / "lib/node_modules/openclaw/openclaw.mjs"),
+        "agent",
+        "exec",
+        "--config-override",
+        json.dumps(override),
+        "--state-dir",
+        str(state),
+        "--cwd",
+        str(WORKSPACE),
+        "--model",
+        f"{PROVIDER}/{MODEL}",
+        "--timeout",
+        "120",
+        "--json",
+        *EXTRA,
+        "Reply with the single word CAPTURED. Do not call tools or change memory or files.",
+    ]
     try:
         p = subprocess.run(cmd, env={**os.environ, "NO_COLOR": "1"}, capture_output=True, text=True, timeout=180)
         (PRIVATE / "capture.stdout").write_text(p.stdout)
@@ -75,15 +101,23 @@ def main():
         (PRIVATE / f"openclaw-wire-{TAG}.json").write_text(json.dumps(c["body"], indent=2, ensure_ascii=False))
         (PRIVATE / f"openclaw-headers-{TAG}.json").write_text(json.dumps(c["headers"], indent=2))
         msgs = c["body"].get("messages", [])
-        env = {"messages": [m for m in msgs if m.get("role") in ("system", "developer")],
-               "tools": c["body"].get("tools", [])}
+        env = {
+            "messages": [m for m in msgs if m.get("role") in ("system", "developer")],
+            "tools": c["body"].get("tools", []),
+        }
         (PRIVATE / f"openclaw-envelope-{TAG}.json").write_text(json.dumps(env, ensure_ascii=False))
         print("requests captured:", len(captures), "path:", c["path"])
         print("top-level body keys:", sorted(k for k in c["body"] if k not in ("messages", "tools")))
         print("non-message params:", {k: v for k, v in c["body"].items() if k not in ("messages", "tools")})
         print("messages by role:", [m.get("role") for m in msgs])
-        print("system chars:", sum(len(json.dumps(m.get("content"))) for m in env["messages"]),
-              "| tools:", len(env["tools"]), "| tools json chars:", len(json.dumps(env["tools"])))
+        print(
+            "system chars:",
+            sum(len(json.dumps(m.get("content"))) for m in env["messages"]),
+            "| tools:",
+            len(env["tools"]),
+            "| tools json chars:",
+            len(json.dumps(env["tools"])),
+        )
         print("headers (non-auth):", {k: v for k, v in c["headers"].items() if k.lower() not in ("content-length",)})
     finally:
         srv.shutdown()

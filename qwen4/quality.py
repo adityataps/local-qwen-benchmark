@@ -12,14 +12,18 @@ MTP-off replies at C1 (no batching) are compared: identical, or how far they agr
 Batched cells (C2, C4) are reported too, but batching itself can change low-order numerics.
 Ollama loads different weights, so its replies are only checked per reply, never compared.
 """
-import argparse, json, re, statistics
+
+import argparse
+import json
+import re
+import statistics
 from collections import defaultdict
 from pathlib import Path
 
 
 def repetition(text, n=8):
     w = re.findall(r"\w+", text.lower())
-    grams = [tuple(w[i:i + n]) for i in range(max(0, len(w) - n + 1))]
+    grams = [tuple(w[i : i + n]) for i in range(max(0, len(w) - n + 1))]
     return 0.0 if not grams else 1 - len(set(grams)) / len(grams)
 
 
@@ -50,7 +54,9 @@ def main():
             recs.append(r)
 
     print(f"{len(recs)} replies from {run}\n")
-    print(f"{'runtime':<16} {'cell':<17} {'n':>3} {'err':>3} {'tools':>5} {'empty':>5} {'th-only':>7} {'think%':>6} {'rep p50':>7} {'rep max':>7}  flagged")
+    print(
+        f"{'runtime':<16} {'cell':<17} {'n':>3} {'err':>3} {'tools':>5} {'empty':>5} {'th-only':>7} {'think%':>6} {'rep p50':>7} {'rep max':>7}  flagged"
+    )
     groups = defaultdict(list)
     for r in recs:
         groups[(r["label"], r["cellname"])].append(r)
@@ -59,16 +65,27 @@ def main():
         # No visible answer because thinking used the whole 512-token budget is a cap artifact, counted
         # separately ("think-only"); an empty answer with budget left over is a failure ("empty").
         blank = [r for r in rs if not (r.get("content_text") or "").strip()]
-        think_only = [r for r in blank if (r.get("reasoning_text") or "").strip() and r.get("finish_reason") == "length"]
+        think_only = [
+            r for r in blank if (r.get("reasoning_text") or "").strip() and r.get("finish_reason") == "length"
+        ]
         empty = [r for r in blank if r not in think_only]
         reps = [repetition(r.get("content_text") or "") for r in rs]
         # Ollama reports no reasoning token count: estimate from text length (~4 characters per token)
-        think = [min(1.0, (r.get("reasoning_tokens") or len(r.get("reasoning_text") or "") / 4) / max(1, r["completion_tokens"] or 1)) for r in rs]
-        flagged = [f'{r["rep"]}/{r["job"]}' for r, x in zip(rs, reps) if x > a.max_repetition]
+        think = [
+            min(
+                1.0,
+                (r.get("reasoning_tokens") or len(r.get("reasoning_text") or "") / 4)
+                / max(1, r["completion_tokens"] or 1),
+            )
+            for r in rs
+        ]
+        flagged = [f"{r['rep']}/{r['job']}" for r, x in zip(rs, reps, strict=True) if x > a.max_repetition]
         errs = sum(1 for r in rs if r.get("error"))
         tools = sum(r.get("tool_calls") or 0 for r in rs)
-        print(f"{label:<16} {cell:<17} {len(rs):>3} {errs:>3} {tools:>5} {len(empty):>5} {len(think_only):>7} {100 * statistics.median(think):>5.0f}% "
-              f"{statistics.median(reps):>7.3f} {max(reps):>7.3f}  {' '.join(flagged) or '-'}")
+        print(
+            f"{label:<16} {cell:<17} {len(rs):>3} {errs:>3} {tools:>5} {len(empty):>5} {len(think_only):>7} {100 * statistics.median(think):>5.0f}% "
+            f"{statistics.median(reps):>7.3f} {max(reps):>7.3f}  {' '.join(flagged) or '-'}"
+        )
         if errs or tools or empty or flagged:
             failed.append((label, cell))
 
@@ -96,10 +113,16 @@ def main():
     if not rows:
         print("  (no paired replies: needs omlx-mtp-on and omlx-mtp-off with the same --turn-salt)")
     for (cell, part), (same, n, fr) in sorted(rows.items()):
-        print(f"  {cell:<17} {part:<15} identical {same}/{n}, words agreed before first difference: median {100 * statistics.median(fr):.0f}%")
+        print(
+            f"  {cell:<17} {part:<15} identical {same}/{n}, words agreed before first difference: median {100 * statistics.median(fr):.0f}%"
+        )
 
-    print("\nGATE:", "PASS (no errors, tool calls, empty answers or looping)" if not failed
-          else "CHECK " + ", ".join(f"{l} {c}" for l, c in failed))
+    print(
+        "\nGATE:",
+        "PASS (no errors, tool calls, empty answers or looping)"
+        if not failed
+        else "CHECK " + ", ".join(f"{l} {c}" for l, c in failed),
+    )
 
 
 if __name__ == "__main__":

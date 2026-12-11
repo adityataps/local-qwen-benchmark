@@ -12,7 +12,11 @@ Git. This copies what the analysis needs and nothing else:
   results/phase5/<run>/summary.txt           phase5/summarize.py output
 Superseded cells (runs/*/_superseded) are left out. Re-running overwrites results/.
 """
-import json, shutil, subprocess, sys
+
+import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -57,18 +61,23 @@ def main():
         (OUT / r / "final_summary.txt").write_text(run(["final_summary.py", f"runs/{r}"]))
         (OUT / r / "quality.txt").write_text(run(["quality.py", f"runs/{r}"]))
         print(f"{r}: {n} cells")
-    p1 = OUT / "phase1"; p1.mkdir()
+    p1 = OUT / "phase1"
+    p1.mkdir()
     (p1 / "openclaw_traffic.txt").write_text(run(["phase1_traffic.py"]))
     (p1 / "hermes_traffic.txt").write_text(run(["phase1_hermes.py"]))
     for r in PHASE5:
         src = RUNS / "phase5" / r
         if not (src / "results.jsonl").exists():
             continue
-        d = OUT / "phase5" / r; d.mkdir(parents=True)
+        d = OUT / "phase5" / r
+        d.mkdir(parents=True)
         shutil.copy2(src / "results.jsonl", d / "results.jsonl")
         log = HERE / "runs/servers" / f"phase5-{r}-omlx-mtp-on/server.log"
-        args = ["phase5/summarize.py", r] + ([] if log.exists() else
-               ["--server-log", str(Path.home() / ".local/share/llm-serving-trial/omlx-085/prod/logs/server.err.log")])
+        args = ["phase5/summarize.py", r] + (
+            []
+            if log.exists()
+            else ["--server-log", str(Path.home() / ".local/share/llm-serving-trial/omlx-085/prod/logs/server.err.log")]
+        )
         (d / "summary.txt").write_text(run(args))
         print(f"phase5/{r}: {sum(1 for _ in open(d / 'results.jsonl'))} runs")
     total = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())

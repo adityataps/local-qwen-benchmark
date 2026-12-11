@@ -17,7 +17,17 @@ Cold cells put a random tag at the very start of the system prompt (and a fresh 
 so nothing can match the prefix cache; `cached_tokens` in the results proves it.
 Stdlib only, so it runs with any python3.
 """
-import hashlib, argparse, json, queue, re, subprocess, threading, time, urllib.request, uuid
+
+import argparse
+import hashlib
+import json
+import queue
+import re
+import subprocess
+import threading
+import time
+import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -38,9 +48,15 @@ class MemSampler(threading.Thread):
         vm = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
         page = int(re.search(r"page size of (\d+)", vm).group(1))
         get = lambda k: int(re.search(rf"{k}:\s+(\d+)", vm).group(1))
-        free_pct = int(subprocess.run(["sysctl", "-n", "kern.memorystatus_level"], capture_output=True, text=True).stdout)
-        return {"t": time.time(), "wired_gib": get("Pages wired down") * page / 2**30,
-                "free_pct": free_pct, "swapouts": get("Swapouts")}
+        free_pct = int(
+            subprocess.run(["sysctl", "-n", "kern.memorystatus_level"], capture_output=True, text=True).stdout
+        )
+        return {
+            "t": time.time(),
+            "wired_gib": get("Pages wired down") * page / 2**30,
+            "free_pct": free_pct,
+            "swapouts": get("Swapouts"),
+        }
 
     def run(self):
         while not self.stop.is_set():
@@ -54,8 +70,15 @@ MTP_RE = re.compile(r"MTP\[\d+\] finish=(\S+) tokens=(\d+) cycles=(\d+).*?accept
 
 def omlx_log_stats(path, t0, t1):
     """MTP draft acceptance and batch-parking events logged between t0 and t1 (epoch s)."""
-    st = {"mtp_segments": 0, "mtp_tokens": 0, "mtp_cycles": 0, "drafts_accepted": 0, "drafts_proposed": 0,
-          "batch_parked_events": 0, "batch_activated_events": 0}
+    st = {
+        "mtp_segments": 0,
+        "mtp_tokens": 0,
+        "mtp_cycles": 0,
+        "drafts_accepted": 0,
+        "drafts_proposed": 0,
+        "batch_parked_events": 0,
+        "batch_activated_events": 0,
+    }
     for line in open(path, errors="replace"):
         try:
             ts = datetime.strptime(line[:23], "%Y-%m-%d %H:%M:%S,%f").timestamp()
@@ -66,8 +89,10 @@ def omlx_log_stats(path, t0, t1):
         m = MTP_RE.search(line)
         if m:
             st["mtp_segments"] += 1
-            st["mtp_tokens"] += int(m.group(2)); st["mtp_cycles"] += int(m.group(3))
-            st["drafts_accepted"] += int(m.group(4)); st["drafts_proposed"] += int(m.group(5))
+            st["mtp_tokens"] += int(m.group(2))
+            st["mtp_cycles"] += int(m.group(3))
+            st["drafts_accepted"] += int(m.group(4))
+            st["drafts_proposed"] += int(m.group(5))
         elif "Lightning MTP batch parked" in line:
             st["batch_parked_events"] += 1
         elif "Lightning MTP batch activated" in line:
@@ -80,10 +105,23 @@ def omlx_log_stats(path, t0, t1):
 # ---------------------------------------------------------------- one streamed request
 def stream_chat(base_url, body, headers, timeout=900):
     """POST /chat/completions with stream=True. Returns timings, usage, text."""
-    req = urllib.request.Request(f"{base_url}/chat/completions", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json", "Authorization": "Bearer bench", **headers})
-    r = {"t_send": time.time(), "t_first": None, "t_first_content": None, "t_last": None,
-         "content": "", "reasoning": "", "tool_calls": 0, "finish_reason": None, "usage": None, "error": None}
+    req = urllib.request.Request(
+        f"{base_url}/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "Authorization": "Bearer bench", **headers},
+    )
+    r = {
+        "t_send": time.time(),
+        "t_first": None,
+        "t_first_content": None,
+        "t_last": None,
+        "content": "",
+        "reasoning": "",
+        "tool_calls": 0,
+        "finish_reason": None,
+        "usage": None,
+        "error": None,
+    }
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             for raw in resp:
@@ -121,13 +159,15 @@ def stream_chat(base_url, body, headers, timeout=900):
 def metrics(r):
     u = r.get("usage") or {}
     out = u.get("completion_tokens") or 0
-    m = {"prompt_tokens": u.get("prompt_tokens"),
-         "cached_tokens": (u.get("prompt_tokens_details") or {}).get("cached_tokens"),
-         "completion_tokens": out,
-         "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens"),
-         "ttft_s": (r["t_first"] - r["t_send"]) if r["t_first"] else None,
-         "ttft_visible_s": (r["t_first_content"] - r["t_send"]) if r["t_first_content"] else None,
-         "e2e_s": r["t_done"] - r["t_send"]}
+    m = {
+        "prompt_tokens": u.get("prompt_tokens"),
+        "cached_tokens": (u.get("prompt_tokens_details") or {}).get("cached_tokens"),
+        "completion_tokens": out,
+        "reasoning_tokens": (u.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+        "ttft_s": (r["t_first"] - r["t_send"]) if r["t_first"] else None,
+        "ttft_visible_s": (r["t_first_content"] - r["t_send"]) if r["t_first_content"] else None,
+        "e2e_s": r["t_done"] - r["t_send"],
+    }
     span = (r["t_last"] - r["t_first"]) if r["t_first"] and r["t_last"] else 0
     m["decode_tps"] = (out - 1) / span if out > 1 and span > 0 else None
     # TPOT (time per output token): the mean gap between streamed tokens after the first, = 1000 / decode_tps
@@ -152,8 +192,11 @@ def main():
     ap.add_argument("--warmup", action="store_true", help="send one short unmeasured request first")
     ap.add_argument("--out", required=True)
     ap.add_argument("--server-log", help="oMLX server log: adds MTP acceptance for this cell's time window")
-    ap.add_argument("--turn-salt", help="warm cells: derive each job's turn tag from this salt instead of at random, "
-                    "so every runtime gets byte-identical prompts (repetitions use different salts)")
+    ap.add_argument(
+        "--turn-salt",
+        help="warm cells: derive each job's turn tag from this salt instead of at random, "
+        "so every runtime gets byte-identical prompts (repetitions use different salts)",
+    )
     a = ap.parse_args()
 
     spec = json.loads(Path(a.jobs).read_text())
@@ -165,9 +208,18 @@ def main():
     cell_tag = uuid.uuid4().hex[:8]
 
     def body(messages, max_tokens, tools=None):
-        return {"model": a.model, "messages": messages, "tools": tools or spec["tools"], "tool_choice": "auto",
-                "stream": True, "stream_options": {"include_usage": True}, "temperature": 0,
-                "max_tokens": max_tokens, "max_completion_tokens": max_tokens, "reasoning_effort": effort}
+        return {
+            "model": a.model,
+            "messages": messages,
+            "tools": tools or spec["tools"],
+            "tool_choice": "auto",
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "max_completion_tokens": max_tokens,
+            "reasoning_effort": effort,
+        }
 
     def prepare(job):
         """Returns (messages, tools, headers). Cold: a unique tag goes into the FIRST TOOL's description
@@ -187,8 +239,11 @@ def main():
             # of the new turn stops a later cell reusing an earlier cell's identical full prompt, which made
             # some warm cells ~100% cached (exact repeat) and others prefix-only, depending on run order.
             p = job["prefix_messages"]
-            tag = (hashlib.sha256(f"{a.turn_salt}|{job['id']}".encode()).hexdigest()[:8] if a.turn_salt
-                   else uuid.uuid4().hex[:8])
+            tag = (
+                hashlib.sha256(f"{a.turn_salt}|{job['id']}".encode()).hexdigest()[:8]
+                if a.turn_salt
+                else uuid.uuid4().hex[:8]
+            )
             msgs[p]["content"] = f"[turn {tag}] " + msgs[p]["content"]
             sid = f"bench-{cell_tag}-{job['session']}"
         return msgs, tools, {"x-session-affinity": sid, "session_id": sid}
@@ -205,7 +260,10 @@ def main():
             prefix = msgs[: job["prefix_messages"]] + [{"role": "user", "content": "Reply with OK."}]
             p = stream_chat(a.base_url, body(prefix, 1, tools), hdr)
             primed.add(job["session"])
-            print(f"  primed {job['session']}: {p['t_done'] - p['t_send']:.1f}s" + (f" ERROR {p['error']}" if p["error"] else ""))
+            print(
+                f"  primed {job['session']}: {p['t_done'] - p['t_send']:.1f}s"
+                + (f" ERROR {p['error']}" if p["error"] else "")
+            )
 
     mem = MemSampler()
     mem.start()
@@ -215,7 +273,8 @@ def main():
     results = []
     lock = threading.Lock()
     live = open(out / "progress.jsonl", "w")  # one line per finished request, for status.py
-    live.write(json.dumps({"event": "start", "t": time.time(), "jobs": len(jobs)}) + "\n"); live.flush()
+    live.write(json.dumps({"event": "start", "t": time.time(), "jobs": len(jobs)}) + "\n")
+    live.flush()
 
     def worker():
         while True:
@@ -225,16 +284,30 @@ def main():
                 return
             msgs, tools, hdr = prepare(job)
             r = stream_chat(a.base_url, body(msgs, a.max_tokens, tools), hdr)
-            rec = {"cell": cell, "order": i, "job": job["id"], "session": job["session"], "size": job["size"],
-                   "t_send": r["t_send"], "t_done": r["t_done"], "finish_reason": r["finish_reason"],
-                   "tool_calls": r["tool_calls"], "error": r["error"], **metrics(r),
-                   "reasoning_text": r["reasoning"], "content_text": r["content"]}
+            rec = {
+                "cell": cell,
+                "order": i,
+                "job": job["id"],
+                "session": job["session"],
+                "size": job["size"],
+                "t_send": r["t_send"],
+                "t_done": r["t_done"],
+                "finish_reason": r["finish_reason"],
+                "tool_calls": r["tool_calls"],
+                "error": r["error"],
+                **metrics(r),
+                "reasoning_text": r["reasoning"],
+                "content_text": r["content"],
+            }
             with lock:
                 results.append(rec)
-                live.write(json.dumps({k: v for k, v in rec.items() if not k.endswith("_text")}) + "\n"); live.flush()
+                live.write(json.dumps({k: v for k, v in rec.items() if not k.endswith("_text")}) + "\n")
+                live.flush()
             flag = f" ERROR {r['error']}" if r["error"] else ""
-            print(f"  {job['id']:<5} ttft {rec['ttft_s'] or 0:6.2f}s  decode {rec['decode_tps'] or 0:6.1f} tok/s  "
-                  f"out {rec['completion_tokens']:>4}  cached {rec['cached_tokens']}{flag}")
+            print(
+                f"  {job['id']:<5} ttft {rec['ttft_s'] or 0:6.2f}s  decode {rec['decode_tps'] or 0:6.1f} tok/s  "
+                f"out {rec['completion_tokens']:>4}  cached {rec['cached_tokens']}{flag}"
+            )
 
     t0 = time.time()
     with ThreadPoolExecutor(a.concurrency) as ex:
@@ -252,9 +325,17 @@ def main():
     med = lambda xs: sorted(xs)[len(xs) // 2] if xs else None
     s = mem.samples
     summary = {
-        "cell": cell, "label": a.label, "model": a.model, "base_url": a.base_url,
-        "concurrency": a.concurrency, "cache": a.cache, "thinking": a.thinking, "reasoning_effort": effort,
-        "max_tokens": a.max_tokens, "jobs": len(jobs), "errors": len(results) - len(ok),
+        "cell": cell,
+        "label": a.label,
+        "model": a.model,
+        "base_url": a.base_url,
+        "concurrency": a.concurrency,
+        "cache": a.cache,
+        "thinking": a.thinking,
+        "reasoning_effort": effort,
+        "max_tokens": a.max_tokens,
+        "jobs": len(jobs),
+        "errors": len(results) - len(ok),
         "started": datetime.fromtimestamp(t0).isoformat(timespec="seconds"),
         "makespan_s": t1 - t0,
         "total_completion_tokens": sum(x["completion_tokens"] for x in ok),
@@ -263,7 +344,11 @@ def main():
         "e2e_p50_s": med([x["e2e_s"] for x in ok]),
         "decode_tps_p50": med([x["decode_tps"] for x in ok if x["decode_tps"]]),
         "tpot_p50_ms": med([x["tpot_ms"] for x in ok if x.get("tpot_ms")]),
-        "cached_fraction_mean": (sum((x["cached_tokens"] or 0) / x["prompt_tokens"] for x in ok if x["prompt_tokens"]) / len(ok)) if ok else None,
+        "cached_fraction_mean": (
+            sum((x["cached_tokens"] or 0) / x["prompt_tokens"] for x in ok if x["prompt_tokens"]) / len(ok)
+        )
+        if ok
+        else None,
         "hit_cap": sum(x["completion_tokens"] >= a.max_tokens for x in ok),
         "with_tool_calls": sum(x["tool_calls"] > 0 for x in ok),
         "reasoning_tokens_mean": (sum(x["reasoning_tokens"] or 0 for x in ok) / len(ok)) if ok else None,
@@ -276,8 +361,17 @@ def main():
         summary["server"] = omlx_log_stats(a.server_log, t0, time.time())
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     (out / "mem.jsonl").write_text("".join(json.dumps(m) + "\n" for m in s))
-    print(json.dumps({k: (round(v, 2) if isinstance(v, float) else v) for k, v in summary.items()
-                      if k not in ("base_url", "model")}, indent=1, default=str))
+    print(
+        json.dumps(
+            {
+                k: (round(v, 2) if isinstance(v, float) else v)
+                for k, v in summary.items()
+                if k not in ("base_url", "model")
+            },
+            indent=1,
+            default=str,
+        )
+    )
 
 
 if __name__ == "__main__":

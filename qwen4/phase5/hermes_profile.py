@@ -6,7 +6,11 @@
 Uses `hermes -p qwen4bench config set`, so only that profile's config.yaml changes (a backup is
 kept next to it as config.yaml.orig on first use). The default profile is never touched.
 """
-import json, shutil, subprocess, sys
+
+import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 CFG = Path.home() / ".hermes/profiles/qwen4bench/config.yaml"
@@ -17,7 +21,9 @@ def hset(key, value):
 
 
 def hget(key):
-    return subprocess.run(["hermes", "-p", "qwen4bench", "config", "get", key], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["hermes", "-p", "qwen4bench", "config", "get", key], capture_output=True, text=True
+    ).stdout.strip()
 
 
 def main():
@@ -37,8 +43,15 @@ def main():
     # helper models (context compression, session titles) also go to the bench server, so every call is measured
     hset("auxiliary.compression", json.dumps({"provider": "omlx-bench", "model": model, "reasoning_effort": "low"}))
     hset("auxiliary.title_generation", json.dumps({"provider": "omlx-bench", "model": model, "base_url": url}))
-    for k in ("model.provider", "model.base_url", "model.default", "fallback_providers", "agent.reasoning_effort",
-              "auxiliary.compression", "auxiliary.title_generation"):
+    for k in (
+        "model.provider",
+        "model.base_url",
+        "model.default",
+        "fallback_providers",
+        "agent.reasoning_effort",
+        "auxiliary.compression",
+        "auxiliary.title_generation",
+    ):
         print(f"{k}: {hget(k)}")
 
 

@@ -10,7 +10,9 @@ fallbacks. The gateway binds to loopback on its own port with no auth, and the a
 directory is <task-cwd> (reset before every run by the runner); its workspace (bootstrap and memory
 files) is ~/.openclaw-qwen4bench/workspace. The production config is only read.
 """
-import argparse, json
+
+import argparse
+import json
 from pathlib import Path
 
 PROD = Path.home() / ".openclaw/openclaw.json"
@@ -20,7 +22,9 @@ KEEP = ("agents", "tools", "session", "messages", "commands")
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("base_url"); ap.add_argument("model"); ap.add_argument("cwd")
+    ap.add_argument("base_url")
+    ap.add_argument("model")
+    ap.add_argument("cwd")
     ap.add_argument("--port", type=int, default=19123)
     a = ap.parse_args()
     prod = json.loads(PROD.read_text())
@@ -36,15 +40,31 @@ def main():
     d.pop("systemAgent", None)
     cfg["agents"]["entries"] = {"main": {"models": {m: {"agentRuntime": {"id": "openclaw"}}}}}
     pm = prod["models"]["providers"]["omlx-macstudio"]["models"][0]
-    cfg["models"] = {"mode": "merge", "providers": {"omlx-bench": {
-        "baseUrl": a.base_url, "api": "openai-completions", "apiKey": "local-bench", "timeoutSeconds": 600,
-        "models": [{**pm, "id": a.model, "name": "bench"}]}}}
-    cfg["gateway"] = {"mode": "local", "port": a.port, "bind": "loopback", "auth": {"mode": "none"},
-                      "tailscale": {"mode": "off"}}
+    cfg["models"] = {
+        "mode": "merge",
+        "providers": {
+            "omlx-bench": {
+                "baseUrl": a.base_url,
+                "api": "openai-completions",
+                "apiKey": "local-bench",
+                "timeoutSeconds": 600,
+                "models": [{**pm, "id": a.model, "name": "bench"}],
+            }
+        },
+    }
+    cfg["gateway"] = {
+        "mode": "local",
+        "port": a.port,
+        "bind": "loopback",
+        "auth": {"mode": "none"},
+        "tailscale": {"mode": "off"},
+    }
     DIR.mkdir(mode=0o700, exist_ok=True)
     (DIR / "openclaw.json").write_text(json.dumps(cfg, indent=2))
-    print(f"wrote {DIR / 'openclaw.json'}: model {m} at {a.base_url}, cwd {a.cwd}, gateway 127.0.0.1:{a.port}; "
-          f"kept {sorted(cfg)}")
+    print(
+        f"wrote {DIR / 'openclaw.json'}: model {m} at {a.base_url}, cwd {a.cwd}, gateway 127.0.0.1:{a.port}; "
+        f"kept {sorted(cfg)}"
+    )
 
 
 if __name__ == "__main__":
