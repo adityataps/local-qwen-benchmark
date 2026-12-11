@@ -3,9 +3,9 @@
 # oMLX 0.8.5 + Qwen4-35B-A3B-oQ4e-mtp with MTP on, the winner of Phases 3-5. Hermes and OpenClaw keep
 # their provider names (omlx-macstudio) and settings; only the model id changes.
 #
-#   cutover.sh apply      back up, prepare omlx-085/prod, take prod down, swap the plist, update the
+#   ops/cutover.sh apply      back up, prepare omlx-085/prod, take prod down, swap the plist, update the
 #                         agent configs, bring prod back up, verify
-#   cutover.sh rollback   restore the newest backup (plist + agent configs) and restart on 0.8.4
+#   ops/cutover.sh rollback   restore the newest backup (plist + agent configs) and restart on 0.8.4
 #
 # Backups: ~/.local/share/llm-serving-trial/cutover-backups/<timestamp>/ . The 0.8.4 install, its
 # model and its cache are left untouched, so rollback is just the plist and the configs.
@@ -13,7 +13,7 @@
 # the gateway, which refuses while suspended); it was finished by hand with `ops.sh up` and the same
 # batch. The OpenClaw step now runs after `up`.
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the qwen4/ folder; cd "$HERE"
 T="$HOME/.local/share/llm-serving-trial"
 OLD_MODEL=Qwen3.8-Flash-Next-oQ4e-mtp
 NEW_MODEL=Qwen4-35B-A3B-oQ4e-mtp
@@ -65,7 +65,7 @@ apply)
 EOF
   log "prepared $P (Qwen4, MTP on, 64K context, same settings as the Phase 3-5 test server)"
 
-  ./ops.sh down 2
+  ops/ops.sh down 2
   sed -e "s|$T/omlx-084/venv/bin/omlx|$NEW/venv/bin/omlx|" -e "s|$T/omlx-084/prod|$P|g" "$b/com.homelab.omlx.plist" >"$PLIST"
   plutil -lint "$PLIST" >/dev/null
   log "plist now runs oMLX 0.8.5 from $P"
@@ -73,16 +73,16 @@ EOF
   for c in "${HCFGS[@]}"; do sed -i '' "s/$OLD_MODEL/$NEW_MODEL/g" "$c"; done
   log "Hermes configs: $OLD_MODEL -> $NEW_MODEL (default and reviewer profiles)"
 
-  ./ops.sh up
+  ops/ops.sh up
   # OpenClaw writes config through its gateway, which refuses while suspended: apply after `up`
   oc_switch "$OLD_MODEL" "$NEW_MODEL" "Qwen4 35B-A3B oQ4e-mtp (oMLX, Mac Studio)" "$b"
   verify "$NEW_MODEL" ;;
 rollback)
   b="$BK/$(ls "$BK" | sort | tail -1)"; log "rolling back from $b"
-  ./ops.sh down 2
+  ops/ops.sh down 2
   cp -p "$b/com.homelab.omlx.plist" "$PLIST"
   for c in "${HCFGS[@]}"; do n=$(echo "$c" | sed "s|$HOME/||; s|/|__|g"); cp -p "$b/$n" "$c"; done
-  ./ops.sh up
+  ops/ops.sh up
   oc_switch "$NEW_MODEL" "$OLD_MODEL" "Qwen 3.8 Flash Next oQ4e-mtp (oMLX, Mac Studio)" "$b"
   verify "$OLD_MODEL" ;;
 *) echo "usage: $0 apply|rollback"; exit 2 ;;

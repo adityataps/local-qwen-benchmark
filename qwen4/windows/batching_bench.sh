@@ -2,8 +2,8 @@
 # Overnight check of the 2026-12-06 batching change on the PROD oMLX server (:8002):
 # max_concurrent_requests 4 -> 8 and chunked_prefill false -> true.
 #
-#   ./batching_bench.sh            (about 25 min; gateways are paused for the whole window)
-#   ./batching_bench.sh off-only   (about 10 min: only the chunked-prefill-OFF half)
+#   windows/batching_bench.sh            (about 25 min; gateways are paused for the whole window)
+#   windows/batching_bench.sh off-only   (about 10 min: only the chunked-prefill-OFF half)
 #
 # 1. ops.sh down: pause OpenClaw (drains active work), stop Hermes, wait for oMLX to go idle; then
 #    restart prod oMLX on its own so only this script talks to it.
@@ -15,7 +15,7 @@
 #    case check scheduler.chunked_prefill in settings.json by hand.
 # Results: runs/batching-<date>/ (gitignored), summary in runs/batching-<date>/summary.md.
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the qwen4/ folder; cd "$HERE"
 export TMPDIR="$(getconf DARWIN_USER_TEMP_DIR)"   # never a scratchpad TMPDIR near ~/.openclaw state
 export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 U="gui/$(id -u)"; LABEL=com.homelab.omlx; PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -50,13 +50,13 @@ restore() {
   trap - EXIT INT TERM
   say "== restore"
   [ "$(chunked)" = "True" ] || set_chunked true
-  ./ops.sh up >>"$RUN/window.log" 2>&1
-  say "restored: chunked_prefill=$(chunked); $(./ops.sh status | tr '\n' ';')"
+  ops/ops.sh up >>"$RUN/window.log" 2>&1
+  say "restored: chunked_prefill=$(chunked); $(ops/ops.sh status | tr '\n' ';')"
 }
 bench() {  # label concurrency [extra args]
   local label=$1 c=$2; shift 2
   say "bench $label C$c"
-  python3 -I bench.py --base-url "$BASE" --model "$MODEL" --label "$label" --concurrency "$c" --cache warm \
+  python3 -I harness/bench.py --base-url "$BASE" --model "$MODEL" --label "$label" --concurrency "$c" --cache warm \
     --thinking on --out "$RUN" --server-log "$SERVER_LOG" --turn-salt "night-c$c" "$@" >"$RUN/$label-c$c.stdout" 2>&1
   python3 -I - "$RUN/${label}__c$c-warm-thinkon/summary.json" <<'EOF' 2>&1 | tee -a "$RUN/window.log"
 import json, sys
@@ -67,14 +67,14 @@ EOF
 }
 interference() {  # label
   say "interference $1"
-  python3 -I prefill_interference.py --base-url "$BASE" --model "$MODEL" --label "$1" --reps 3 --out "$RUN" \
+  python3 -I harness/prefill_interference.py --base-url "$BASE" --model "$MODEL" --label "$1" --reps 3 --out "$RUN" \
     >"$RUN/interference-$1.stdout" 2>&1
   tail -14 "$RUN/interference-$1.stdout" >>"$RUN/window.log"
 }
 
 trap restore EXIT INT TERM
 say "== batching bench start ($RUN)"
-./ops.sh down 1 >>"$RUN/window.log" 2>&1
+ops/ops.sh down 1 >>"$RUN/window.log" 2>&1
 prod_start || exit 1
 say "prod oMLX up alone: chunked_prefill=$(chunked)"
 

@@ -29,7 +29,7 @@ import json
 import re
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 PRIVATE = HERE / "private"
 TOKENIZER = Path.home() / ".local/share/llm-serving-trial/omlx-085/models/Qwen4-35B-A3B-oQ4e-mtp"
 DOCS = Path.home() / ".local/share/llm-serving-trial/omlx-085/src"

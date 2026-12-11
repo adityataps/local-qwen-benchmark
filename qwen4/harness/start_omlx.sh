@@ -1,15 +1,15 @@
 #!/bin/bash
 # Start an oMLX 0.8.5 test server for Qwen4 on :8003 with MTP on or off.
 #
-#   start_omlx.sh omlx-mtp-off false
-#   start_omlx.sh omlx-mtp-on  true
+#   harness/start_omlx.sh omlx-mtp-off false
+#   harness/start_omlx.sh omlx-mtp-on  true
 #
 # Fresh state + paged-cache dirs per label (runs/servers/<label>/), n-gram (PLE) table resident,
 # 64K context, up to 4 concurrent requests. Thinking is NOT fixed in the model settings: each
 # request picks it with reasoning_effort. Prints the server log path, which bench.py parses for MTP stats.
 set -eu
 LABEL="$1"; MTP="$2"
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the qwen4/ folder
 N="$HOME/.local/share/llm-serving-trial/omlx-085"
 MODEL=Qwen4-35B-A3B-oQ4e-mtp
 W="$HERE/runs/servers/$LABEL"

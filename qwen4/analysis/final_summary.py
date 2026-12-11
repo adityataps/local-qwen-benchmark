@@ -1,6 +1,6 @@
 """Phase 4 summary: each runtime x cell across repetitions, with the cell's position after the server start.
 
-  python3 -I final_summary.py [runs/final-20261205]
+  python3 -I analysis/final_summary.py [runs/final-20261205]
 
 The first cell after a server (re)start ran ~13% slow in Phase 4, for every runtime. Each value is
 marked * when its cell ran first, and the 'excl. first' column averages only the other runs.
@@ -12,7 +12,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 run = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "runs/final-20261205"
 ORDER = ["ollama-baseline", "omlx-mtp-off", "omlx-mtp-on", "mtplx-off", "mtplx-mtp", "mtplx-dflash"]
 METRICS = [

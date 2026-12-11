@@ -5,7 +5,7 @@ summarizes the requests served by the local oMLX provider: prompt sizes,
 cache reuse, output and reasoning lengths, tool-call share, latency, and how
 often requests overlap in time (true concurrency).
 
-Usage: python3 -I phase1_traffic.py [--since YYYY-MM-DD] [--provider omlx-macstudio] [--csv out.csv]
+Usage: python3 -I capture/phase1_traffic.py [--since YYYY-MM-DD] [--provider omlx-macstudio] [--csv out.csv]
 Message content is never read or printed: only usage metadata.
 """
 

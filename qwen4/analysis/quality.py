@@ -1,6 +1,6 @@
 """Answer-quality gate for a run: per-reply sanity checks plus an MTP-on vs MTP-off text comparison.
 
-  python3 -I quality.py runs/final-20261205
+  python3 -I analysis/quality.py runs/final-20261205
 
 Per reply (every requests.jsonl under the run): error-free, no tool calls (the jobs forbid them),
 a visible answer (unless thinking used the whole budget: reported as think-only), the share of the 512-token budget spent thinking, and a repetition score (the share

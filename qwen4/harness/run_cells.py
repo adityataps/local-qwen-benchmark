@@ -1,6 +1,6 @@
 """Run all 12 screening cells for ONE runtime config (one server that's already up).
 
-  python3 -I run_cells.py --label omlx-mtp-on --base-url http://127.0.0.1:8003/v1 \
+  python3 -I harness/run_cells.py --label omlx-mtp-on --base-url http://127.0.0.1:8003/v1 \
       --model Qwen4-35B-A3B-oQ4e-mtp --run-id screen-20261204 [--server-log <path>]
 
 Order: start anchor -> 12 cells in a seeded random order -> end anchor.
@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 
 
 def main():
@@ -66,7 +66,7 @@ def main():
         cmd = [
             sys.executable,
             "-I",
-            str(HERE / "bench.py"),
+            str(HERE / "harness/bench.py"),
             "--base-url",
             a.base_url,
             "--model",

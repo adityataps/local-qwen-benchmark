@@ -1,17 +1,17 @@
 #!/bin/bash
 # Take production down for a test window and bring it back.
 #
-#   ops.sh down [hours]      suspend the OpenClaw gateway (drains active work first), stop the
+#   ops/ops.sh down [hours]      suspend the OpenClaw gateway (drains active work first), stop the
 #                            Hermes gateway, wait for prod oMLX to go idle, stop prod oMLX, and arm
 #                            the watchdog (default 5 h)
-#   ops.sh up                stop test servers, restore prod oMLX (:8002), Hermes, resume OpenClaw
-#   ops.sh status            show what is running
-#   ops.sh renew             re-issue the OpenClaw suspension lease (the renewer calls this)
-#   ops.sh watchdog <hours>  detached safety net: runs `up` at the deadline unless `up` already ran
+#   ops/ops.sh up                stop test servers, restore prod oMLX (:8002), Hermes, resume OpenClaw
+#   ops/ops.sh status            show what is running
+#   ops/ops.sh renew             re-issue the OpenClaw suspension lease (the renewer calls this)
+#   ops/ops.sh watchdog <hours>  detached safety net: runs `up` at the deadline unless `up` already ran
 #
 # State (suspension id, watchdog marker) lives in runs/ops/. Nothing here edits any config.
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the qwen4/ folder
 ST="$HERE/runs/ops"; mkdir -p "$ST"
 LOG="$ST/ops.log"
 U="gui/$(id -u)"            # prod oMLX lives in the GUI domain

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Phase 4: three repetitions of the warm, thinking-on cells (C1, C2, C4) for the three runtimes.
 #
-#   run_final.sh [run-id] [jobs-file]    defaults: final-20261205, private/jobs.json (OpenClaw)
-#   run_final.sh hermes-final-20261205 private/jobs-hermes.json
+#   windows/run_final.sh [run-id] [jobs-file]    defaults: final-20261205, private/jobs.json (OpenClaw)
+#   windows/run_final.sh hermes-final-20261205 private/jobs-hermes.json
 #
 # Each repetition restarts every server and rotates the runtime order, so drift and restart effects
 # spread evenly:   r1: ollama, off, on    r2: off, on, ollama    r3: on, ollama, off
@@ -10,7 +10,7 @@
 # quality check compare MTP on and off reply by reply. Results: runs/<run-id>/rN/<label>__<cell>/.
 # Production must already be down (ops.sh down); this script does not restore it.
 set -u
-HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
+HERE="$(cd "$(dirname "$0")/.." && pwd)"  # the qwen4/ folder; cd "$HERE"
 RUN="${1:-final-20261205}"
 JOBS="${2:-private/jobs.json}"
 CELLS=c1-warm-thinkon,c2-warm-thinkon,c4-warm-thinkon
@@ -30,15 +30,15 @@ run_ollama() {  # rep
     OLLAMA_FLASH_ATTENTION=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=60m \
     nohup /opt/homebrew/opt/ollama/bin/ollama serve >>logs/ollama-final.log 2>&1 &
   for _ in $(seq 1 60); do curl -s -m 3 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 2; done
-  python3 -I run_cells.py --label ollama-baseline --base-url http://127.0.0.1:11434/v1 --model qwen4:35b-a3b \
+  python3 -I harness/run_cells.py --label ollama-baseline --base-url http://127.0.0.1:11434/v1 --model qwen4:35b-a3b \
     --run-id "$RUN/r$1" --effort-off none --jobs "$JOBS" --only $CELLS --seed $((20261205 + $1)) --turn-salt "final-r$1" >/dev/null 2>&1
   free_port 11434
 }
 
 run_omlx() {  # rep label mtp
   local srv="$(basename "$RUN")-r$1-$2"
-  if ! ./start_omlx.sh "$srv" "$3" >>"$LOG" 2>&1; then say "ERROR: start_omlx $srv failed; skipping"; free_port 8003; return 1; fi
-  python3 -I run_cells.py --label "$2" --base-url http://127.0.0.1:8003/v1 --model $MODEL_OMLX \
+  if ! harness/start_omlx.sh "$srv" "$3" >>"$LOG" 2>&1; then say "ERROR: start_omlx $srv failed; skipping"; free_port 8003; return 1; fi
+  python3 -I harness/run_cells.py --label "$2" --base-url http://127.0.0.1:8003/v1 --model $MODEL_OMLX \
     --run-id "$RUN/r$1" --server-log "runs/servers/$srv/server.log" --jobs "$JOBS" --only $CELLS --seed $((20261205 + $1)) \
     --turn-salt "final-r$1" >/dev/null 2>&1
   free_port 8003

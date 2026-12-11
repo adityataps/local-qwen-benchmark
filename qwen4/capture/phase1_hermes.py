@@ -1,6 +1,6 @@
 """Phase 1 for Hermes: what Hermes actually sends to the prod oMLX server. Read-only, metadata only.
 
-  python3 -I phase1_hermes.py [--since 2026-11-25] [--base-url http://127.0.0.1:8002/v1]
+  python3 -I capture/phase1_hermes.py [--since 2026-11-25] [--base-url http://127.0.0.1:8002/v1]
 
 Hermes stores token usage per session, not per request (~/.hermes/state.db `sessions`), so prompt
 size is a per-session mean: (input + cache_read) / api_calls. Request timing comes from the
@@ -16,7 +16,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 DB = Path.home() / ".hermes/state.db"
 
 

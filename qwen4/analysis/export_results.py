@@ -1,6 +1,6 @@
 """Export the Qwen4 experiment's results into qwen4/results/ for Git: metrics only, no prompt or reply text.
 
-  python3 -I export_results.py
+  python3 -I analysis/export_results.py
 
 runs/ (≈370 GB, mostly server caches) and private/ hold real agent prompts and replies and stay out of
 Git. This copies what the analysis needs and nothing else:
@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
 RUNS, OUT = HERE / "runs", HERE / "results"
 SCREENS = ["screen-20261204", "hermes-screen-20261205"]
 FINALS = ["final-20261205", "hermes-final-20261205"]
@@ -54,17 +54,17 @@ def main():
     OUT.mkdir()
     for r in SCREENS:
         n = export_cells(RUNS / r, OUT / r)
-        (OUT / r / "screen_summary.txt").write_text(run(["screen_summary.py", str(RUNS / r)]))
+        (OUT / r / "screen_summary.txt").write_text(run(["analysis/screen_summary.py", str(RUNS / r)]))
         print(f"{r}: {n} cells")
     for r in FINALS:
         n = sum(export_cells(RUNS / r / f"r{i}", OUT / r / f"r{i}") for i in (1, 2, 3))
-        (OUT / r / "final_summary.txt").write_text(run(["final_summary.py", f"runs/{r}"]))
-        (OUT / r / "quality.txt").write_text(run(["quality.py", f"runs/{r}"]))
+        (OUT / r / "final_summary.txt").write_text(run(["analysis/final_summary.py", f"runs/{r}"]))
+        (OUT / r / "quality.txt").write_text(run(["analysis/quality.py", f"runs/{r}"]))
         print(f"{r}: {n} cells")
     p1 = OUT / "phase1"
     p1.mkdir()
-    (p1 / "openclaw_traffic.txt").write_text(run(["phase1_traffic.py"]))
-    (p1 / "hermes_traffic.txt").write_text(run(["phase1_hermes.py"]))
+    (p1 / "openclaw_traffic.txt").write_text(run(["capture/phase1_traffic.py"]))
+    (p1 / "hermes_traffic.txt").write_text(run(["capture/phase1_hermes.py"]))
     for r in PHASE5:
         src = RUNS / "phase5" / r
         if not (src / "results.jsonl").exists():

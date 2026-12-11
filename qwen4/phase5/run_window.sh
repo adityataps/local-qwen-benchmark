@@ -18,7 +18,7 @@ free_port() {
 }
 
 say "== phase5 window $RUN: starting test server $SRV"
-if ! ./start_omlx.sh "$SRV" true >>"$LOG" 2>&1; then say "ERROR: start_omlx $SRV failed"; free_port 8003; exit 1; fi
+if ! harness/start_omlx.sh "$SRV" true >>"$LOG" 2>&1; then say "ERROR: start_omlx $SRV failed"; free_port 8003; exit 1; fi
 python3 -I phase5/run_phase5.py --run-id "$RUN" --reps "$REPS" --server-log "runs/servers/$SRV/server.log" 2>&1 | tee -a "$LOG"
 free_port 8003
 say "== phase5 window $RUN: finished"
