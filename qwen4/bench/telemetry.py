@@ -12,6 +12,13 @@ Samplers
     StatusPoller    The runtime's own status endpoint: requests running and waiting, batch size, memory,
                     and for MTPLX, per-request speculation counts.
 
+Speculation stats
+-----------------
+After a cell, ``spec_stats`` sums each runtime's speculation counts over the cell's time window: from the
+server log for oMLX and Ollama, and from the status poller's finished-request records for MTPLX. They're
+summed per cell, not per request, because oMLX's and Ollama's log lines can't be matched to the requests
+the client sent. That's sound because a cell is the only thing running on the test server.
+
 Telemetry must never stop a run: a sample that fails is written as a row with an ``error`` key, and
 sampling carries on.
 
@@ -37,6 +44,7 @@ import threading
 import time
 import urllib.request
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 
@@ -528,6 +536,170 @@ def _safe(v):
 def _label(v):
     """A short label (at most 64 characters, no spaces), or None for anything else."""
     return v if isinstance(v, str) and len(v) <= 64 and " " not in v else None
+
+
+# ---------------------------------------------------------------- speculation stats
+
+
+def spec_stats(kind: str, t0: float, t1: float, log: str | Path | None = None, log_offset: int = 0, status=None):
+    """Sum a runtime's speculation counts over the time window ``[t0, t1]``.
+
+    Every path through a runtime's speculation is reported in the same shape (see ``_spec``):
+
+        requests         How many finished requests the counts cover.
+        tokens           Tokens generated.
+        steps            Forward passes of the main model that produced them (verify steps; for plain
+                         decoding, one per token).
+        accepted         Draft tokens the model accepted.
+        drafted          Draft tokens proposed, where the runtime reports it.
+        tokens_per_step  tokens / steps: the common measure across runtimes. 1.0 means speculation saved
+                         nothing; 2.0 means each forward pass produced two tokens on average.
+        accept_rate      accepted / drafted, where drafted is known. Each runtime defines a draft a little
+                         differently, so compare tokens_per_step across runtimes, not this.
+
+    The runtimes differ by at most one step per request in whether the first token, which comes from the
+    prompt's forward pass, counts as a step. For replies of hundreds of tokens that's well under 1%.
+
+    Args:
+        kind: ``"omlx"``, ``"mtplx"`` or ``"ollama"``.
+        t0, t1: The window, in ``time.time()`` seconds: from the cell's first measured send to its last
+            measured answer. Log lines are written as a request finishes, so the window is extended by
+            ``LOG_SLACK_S`` at the end.
+        log: The server's log file (oMLX and Ollama).
+        log_offset: Where in the log to start reading, in bytes: the log's size when the unit started, so
+            a long log isn't read from the beginning for every cell.
+        status: The status poller's rows (MTPLX), as read from its JSON Lines file.
+
+    Returns:
+        oMLX: ``{"lmtp": ..., "dflash": ..., "dflash_skipped": {reason: count}, "lmtp_parked": n,
+        "lmtp_activated": n}``. ``lmtp`` is Lightning MTP; ``dflash`` is the DFlash path, which oMLX calls
+        vlm_mtp; ``dflash_skipped`` counts requests that oMLX sent to the normal batch path instead, by
+        reason (``busy``: another request held the drafter; ``contention``: other requests were running or
+        waiting; ``processors``: the request needed a logits processor DFlash can't apply).
+        MTPLX: ``{"mtplx": ...}``. Ollama: ``{"ollama": ...}``.
+    """
+    if kind == "omlx":
+        return _omlx_spec(_log_lines(log, log_offset), t0, t1 + LOG_SLACK_S)
+    if kind == "ollama":
+        return _ollama_spec(_log_lines(log, log_offset), t0, t1 + LOG_SLACK_S)
+    if kind == "mtplx":
+        return _mtplx_spec(status or [], t0, t1 + LOG_SLACK_S)
+    raise ValueError(kind)
+
+
+LOG_SLACK_S = 2.0
+"""Seconds added to the end of a cell's window when matching log lines and finished-request records."""
+
+_OMLX_TIME = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) ")
+_OMLX_LMTP = re.compile(r"MTP\[\d+\] finish=\S+ tokens=(\d+) cycles=(\d+) .*?accept=(\d+)/(\d+)")
+_OMLX_DFLASH = re.compile(r"vlm_mtp stats: request=\S+ finish=\S+ rounds=(\d+) accepted=(\d+)/(\d+) .*?emitted=(\d+)")
+_OMLX_SKIP = re.compile(r"vlm_mtp routing skipped for \S+: (.*)")
+_OLLAMA_TIME = re.compile(r"^time=(\S+) ")
+_OLLAMA_SPEC = re.compile(r'msg="speculative decode stats" iterations=(\d+) drafted=(\d+) accepted=(\d+)')
+
+
+def _omlx_spec(lines, t0, t1) -> dict:
+    """oMLX's per-request lines. Lightning MTP: ``MTP[uid] finish=... tokens=N cycles=C ... accept=A/D``.
+    DFlash: ``vlm_mtp stats: ... rounds=R accepted=A/D ... emitted=N``. Times are local, without a zone."""
+    lmtp, dflash = _spec(), _spec()
+    out = {"dflash_skipped": {}, "lmtp_parked": 0, "lmtp_activated": 0}
+    for line in lines:
+        m = _OMLX_TIME.match(line)
+        if not m or not t0 <= datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").timestamp() <= t1:
+            continue
+        if m := _OMLX_LMTP.search(line):
+            tokens, cycles, acc, drafted = map(int, m.groups())
+            _add_spec(lmtp, tokens, cycles, acc, drafted)
+        elif m := _OMLX_DFLASH.search(line):
+            rounds, acc, drafted, emitted = map(int, m.groups())
+            _add_spec(dflash, emitted, rounds, acc, drafted)
+        elif m := _OMLX_SKIP.search(line):
+            reason = m.group(1)
+            key = (
+                "busy"
+                if "busy" in reason
+                else "contention"
+                if "contention" in reason
+                else "processors"
+                if "processor" in reason
+                else "other"
+            )
+            out["dflash_skipped"][key] = out["dflash_skipped"].get(key, 0) + 1
+        elif "Lightning MTP batch parked" in line:
+            out["lmtp_parked"] += 1
+        elif "Lightning MTP batch activated" in line:
+            out["lmtp_activated"] += 1
+    return {"lmtp": _finish_spec(lmtp), "dflash": _finish_spec(dflash), **out}
+
+
+def _ollama_spec(lines, t0, t1) -> dict:
+    """Ollama's per-request ``speculative decode stats`` lines. Each iteration is one forward pass and
+    yields one token plus its accepted drafts, so tokens = iterations + accepted."""
+    st = _spec()
+    for line in lines:
+        m = _OLLAMA_TIME.match(line)
+        if not m or not t0 <= datetime.fromisoformat(m.group(1)).timestamp() <= t1:
+            continue
+        if m := _OLLAMA_SPEC.search(line):
+            iterations, drafted, acc = map(int, m.groups())
+            _add_spec(st, iterations + acc, iterations, acc, drafted)
+    return {"ollama": _finish_spec(st)}
+
+
+def _mtplx_spec(status_rows, t0, t1) -> dict:
+    """MTPLX's finished-request records from the status poller. Each verify call yields one token plus its
+    accepted drafts; ``completion_tokens`` is their sum.
+
+    Drafted is MTPLX's ``drafted_tokens`` when it's above 0, else accepted + rejected when there were
+    rejections, else unknown. (With the DFlash drafter, the probe saw 128 accepted, 0 rejected and 0
+    drafted, which would otherwise read as a 100% acceptance rate.)"""
+    st = _spec()
+    for row in status_rows:
+        for rec in row.get("finished") or []:
+            if not t0 <= (rec.get("completed_at_s") or 0) <= t1:
+                continue
+            acc = rec.get("accepted_drafts") or 0
+            rejected = rec.get("rejected_drafts") or 0
+            drafted = rec.get("drafted_tokens") or (acc + rejected if rejected else None)
+            _add_spec(st, rec.get("completion_tokens") or 0, rec.get("verify_calls") or 0, acc, drafted)
+    return {"mtplx": _finish_spec(st)}
+
+
+def _spec() -> dict:
+    """An empty set of counts."""
+    return {"requests": 0, "tokens": 0, "steps": 0, "accepted": 0, "drafted": 0}
+
+
+def _add_spec(st: dict, tokens: int, steps: int, accepted: int, drafted: int | None) -> None:
+    """Add one request's counts. ``drafted`` None means the runtime didn't report it."""
+    st["requests"] += 1
+    st["tokens"] += tokens
+    st["steps"] += steps
+    st["accepted"] += accepted
+    if drafted is None:
+        st["drafted_unknown"] = True
+    else:
+        st["drafted"] += drafted
+
+
+def _finish_spec(st: dict) -> dict:
+    """Add the two ratios; None where they can't be computed."""
+    unknown = st.pop("drafted_unknown", False)
+    if unknown:
+        st["drafted"] = None
+    st["tokens_per_step"] = st["tokens"] / st["steps"] if st["steps"] else None
+    st["accept_rate"] = st["accepted"] / st["drafted"] if st["drafted"] else None
+    return st
+
+
+def _log_lines(path: str | Path | None, offset: int):
+    """The log's lines from ``offset`` bytes on, decoded leniently. Nothing if there's no log."""
+    if not path or not Path(path).exists():
+        return
+    with open(path, "rb") as f:
+        f.seek(offset)
+        for raw in f:
+            yield raw.decode("utf-8", "replace")
 
 
 # ---------------------------------------------------------------- disk

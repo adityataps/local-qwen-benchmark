@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the qwen4/ folder
@@ -273,6 +274,107 @@ class StatusTest(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             telemetry.StatusPoller.for_runtime("vllm", "http://h:1", "x")
+
+
+def local(ts):
+    """A local "YYYY-MM-DD HH:MM:SS" time as time.time() seconds."""
+    return datetime.strptime(ts, "%Y-%m-%d %H:%M:%S").timestamp()
+
+
+OMLX_LOG = """2026-12-11 09:44:30,000 - omlx.scheduler - INFO - startup line before the window
+2026-12-11 09:44:35,544 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[0] finish=stop tokens=5 cycles=2 tok/cycle=2.50 accept=1/3 (33.3%) depth[d1=1/2,d2=0/1,d3=0/0] emits[init=2,draft=1,bonus=0,verify=2] timing[backbone=126.8ms mtp=5.4ms sample=0.1ms cache=0.9ms]
+2026-12-11 09:44:40,878 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[1] finish=length tokens=8 cycles=4 tok/cycle=2.00 accept=2/6 (33.3%) emits[init=2,draft=2,bonus=0,verify=4] timing[backbone=73.3ms mtp=5.9ms sample=0.1ms cache=1.6ms]
+2026-12-11 09:44:41,000 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - Lightning MTP batch parked: rows=4 standard_ms=12.000 cooldown=8
+2026-12-11 09:44:42,000 - omlx.scheduler - INFO - vlm_mtp stats: request=abc finish=length rounds=10 accepted=20/30 (66.7%) tokens_per_round=3.00 emitted=30 block_size=4
+2026-12-11 09:44:43,000 - omlx.scheduler - INFO - vlm_mtp routing skipped for def: drafter is busy with 1 request(s); falling back to BatchGenerator
+2026-12-11 09:44:43,500 - omlx.scheduler - INFO - vlm_mtp routing skipped for ghi: scheduler contention (running=1 waiting=0 prefilling=0); falling back to BatchGenerator
+    a continuation line without a time
+2026-12-11 09:50:00,000 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[9] finish=stop tokens=99 cycles=9 tok/cycle=11.00 accept=9/9 (100%) after the window
+"""
+
+OLLAMA_LOG = """time=2026-12-11T19:43:48.909-05:00 level=INFO source=scheduler.go:239 msg="MLX request scheduler" parallel=4
+time=2026-12-11T19:43:53.707-05:00 level=INFO source=speculate_stats.go:62 msg="speculative decode stats" iterations=176 drafted=194 accepted=124 acceptance=0.64 avg_draft=1.10
+time=2026-12-11T19:43:57.927-05:00 level=INFO source=speculate_stats.go:62 msg="speculative decode stats" iterations=180 drafted=180 accepted=120 acceptance=0.67 avg_draft=1.00
+time=2026-12-11T19:59:00.000-05:00 level=INFO source=speculate_stats.go:62 msg="speculative decode stats" iterations=1 drafted=1 accepted=1
+"""
+
+
+class SpecStatsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_omlx(self):
+        """Lightning MTP and DFlash counts, skipped-routing reasons and parking, only inside the window."""
+        log = self.dir / "server.log"
+        log.write_text(OMLX_LOG)
+        st = telemetry.spec_stats("omlx", local("2026-12-11 09:44:35"), local("2026-12-11 09:44:44"), log=log)
+        self.assertEqual(st["lmtp"]["requests"], 2)
+        self.assertEqual((st["lmtp"]["tokens"], st["lmtp"]["steps"], st["lmtp"]["tokens_per_step"]), (13, 6, 13 / 6))
+        self.assertAlmostEqual(st["lmtp"]["accept_rate"], 3 / 9)
+        self.assertEqual(
+            (st["dflash"]["tokens"], st["dflash"]["steps"], st["dflash"]["tokens_per_step"]), (30, 10, 3.0)
+        )
+        self.assertEqual(st["dflash_skipped"], {"busy": 1, "contention": 1})
+        self.assertEqual((st["lmtp_parked"], st["lmtp_activated"]), (1, 0))
+
+    def test_log_offset(self):
+        """Reading from an offset skips everything before it."""
+        log = self.dir / "server.log"
+        log.write_text(OMLX_LOG)
+        offset = OMLX_LOG.index("2026-12-11 09:44:40")
+        st = telemetry.spec_stats("omlx", 0, 2e9, log=log, log_offset=offset)
+        self.assertEqual(st["lmtp"]["requests"], 2)  # MTP[1] and MTP[9]; MTP[0] is before the offset
+
+    def test_ollama(self):
+        """tokens = iterations + accepted; the line after the window is left out."""
+        log = self.dir / "ollama.log"
+        log.write_text(OLLAMA_LOG)
+        t0 = datetime.fromisoformat("2026-12-11T19:43:50-05:00").timestamp()
+        st = telemetry.spec_stats("ollama", t0, t0 + 10, log=log)["ollama"]
+        self.assertEqual((st["requests"], st["tokens"], st["steps"]), (2, 600, 356))
+        self.assertAlmostEqual(st["tokens_per_step"], 600 / 356)
+        self.assertAlmostEqual(st["accept_rate"], 244 / 374)
+
+    def test_mtplx(self):
+        """Finished-request records in the window; drafted unknown unless MTPLX reports drafts or rejections."""
+        rows = [
+            {
+                "t": 1,
+                "finished": [
+                    {"completed_at_s": 100.0, "completion_tokens": 300, "verify_calls": 172, "accepted_drafts": 128}
+                ],
+            },
+            {"t": 2, "finished": [{"completed_at_s": 500.0, "completion_tokens": 9, "verify_calls": 9}]},
+            {"t": 3, "error": "URLError"},
+        ]
+        with_rejections = [
+            {
+                "finished": [
+                    {
+                        "completed_at_s": 100.0,
+                        "completion_tokens": 10,
+                        "verify_calls": 6,
+                        "accepted_drafts": 4,
+                        "rejected_drafts": 4,
+                    }
+                ]
+            }
+        ]
+        self.assertEqual(telemetry.spec_stats("mtplx", 90, 110, status=with_rejections)["mtplx"]["accept_rate"], 0.5)
+        st = telemetry.spec_stats("mtplx", 90, 110, status=rows)["mtplx"]
+        self.assertEqual((st["requests"], st["tokens"], st["steps"], st["accepted"]), (1, 300, 172, 128))
+        self.assertAlmostEqual(st["tokens_per_step"], 300 / 172)
+        self.assertIsNone(st["drafted"])
+        self.assertIsNone(st["accept_rate"])
+
+    def test_nothing_in_the_window(self):
+        """No log, or nothing in the window: zero counts and None ratios, no error."""
+        st = telemetry.spec_stats("ollama", 0, 1, log=self.dir / "missing.log")["ollama"]
+        self.assertEqual((st["requests"], st["tokens_per_step"], st["accept_rate"]), (0, None, None))
 
 
 class DiskTest(unittest.TestCase):
