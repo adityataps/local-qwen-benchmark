@@ -1,6 +1,6 @@
 """Tests for bench/telemetry.py. The process tests sample this test's own process, read-only.
 
-python3 -m unittest discover -s bench/tests      (from qwen4/)
+uv run python -m unittest discover -s bench/tests      (from qwen4/)
 """
 
 import http.server

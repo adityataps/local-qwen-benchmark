@@ -1,6 +1,6 @@
 # Ruff: lint + format for the Python in this repo. Run from the repo root:
-#   uvx ruff check .      (add --fix to apply safe fixes)
-#   uvx ruff format .
+#   uv run ruff check .      (add --fix to apply safe fixes)
+#   uv run ruff format .
 line-length = 120
 target-version = "py313"
 # The Qwen3.8 study is archived as it ran; the executed notebook's source must keep matching its outputs.

@@ -1,6 +1,6 @@
 """Tests for bench/client.py against a local fake server that speaks each runtime's wire format.
 
-python3 -m unittest discover -s bench/tests      (from qwen4/)
+uv run python -m unittest discover -s bench/tests      (from qwen4/)
 """
 
 import http.server

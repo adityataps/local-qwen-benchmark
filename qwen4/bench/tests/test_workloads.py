@@ -1,6 +1,6 @@
 """Tests for bench/workloads.py and bench/drive.py, on synthetic input files (never private/).
 
-python3 -m unittest discover -s bench/tests      (from qwen4/)
+uv run python -m unittest discover -s bench/tests      (from qwen4/)
 """
 
 import http.server
