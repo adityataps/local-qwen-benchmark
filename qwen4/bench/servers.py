@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -580,15 +581,20 @@ def _get(url: str, timeout_s: float) -> bytes | None:
 
 
 def _version(argv: list[str], env: dict[str, str]) -> str | None:
-    """The last line the version command prints, or None if it fails."""
+    """The version number the version command prints, such as ``0.8.6rc1``, or None if it fails.
+
+    Takes the last ``N.N.N...`` in the output: ``omlx`` prints ``0.8.5``, ``mtplx`` prints
+    ``mtplx 3.0.0``, and ``ollama`` with no server on its port prints warnings ending in
+    ``client version is 0.40.22``.
+    """
     if not argv:
         return None
     try:
         out = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    lines = (out.stdout + out.stderr).strip().splitlines()
-    return lines[-1].strip() if lines else None
+    found = re.findall(r"\d+\.\d+\.\d+[0-9A-Za-z.+-]*", out.stdout + out.stderr)
+    return found[-1] if found else None
 
 
 def _signal_group(proc: subprocess.Popen, sig: int) -> None:

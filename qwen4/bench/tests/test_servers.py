@@ -107,6 +107,17 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(env["OLLAMA_NOPRUNE"], "1")
         self.assertEqual(env["OLLAMA_HOST"], "127.0.0.1:11435")
 
+    def test_version_number(self):
+        """The version is the last version number printed, whatever surrounds it."""
+        for printed, want in (
+            ("0.8.6rc1", "0.8.6rc1"),
+            ("mtplx 3.0.0", "3.0.0"),
+            ("Warning: could not connect to a running Ollama instance\\nWarning: client version is 0.40.22", "0.40.22"),
+            ("no version here", None),
+        ):
+            argv = [sys.executable, "-c", f"print({printed!r})"]
+            self.assertEqual(servers._version(argv, dict(servers.BASE_ENV)), want, printed)
+
     def test_unknown_kind(self):
         """An unknown runtime kind is refused."""
         with self.assertRaises(ValueError):
