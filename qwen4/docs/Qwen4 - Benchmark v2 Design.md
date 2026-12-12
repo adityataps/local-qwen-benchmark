@@ -147,16 +147,21 @@ qwen4/bench/queue.txt     the notebooks to run, in order
 - **Repetitions: 3.** The spot check `omlx085-lmtp` runs phases B and C once, against rc1's
   `omlx-lmtp`.
 
-## 5.1 Status and results page (Claude artifact)
+## 5.1 Status and results dashboard (local web app)
 
-A Claude artifact page (dashboard) shows run status and results:
-- **Status:** current notebook and unit, units done out of the total, the time left, and failures.
-- **Results:** the comparison charts (prefill, decode, agent-shaped by concurrency, power and temperature).
-
-A Claude artifact can't read files on the Mac, so the runner can't push to it while running headless. Claude
-updates it from `runs/v2/` summary files: at check-ins scheduled during a window, after each repetition, and
-on request. It shows when it was last updated. For live status between updates, there's the local status
-file and terminal tab. The page is built after the smoke run, from real summary files.
+A small web app in the repo, `qwen4/dashboard/`, shows run status and results. It runs on the Mac Studio and
+is reachable from the local network.
+- **Backend:** a small Python server (standard library) that reads `runs/v2/status.json` and the per-unit
+  summary files, and serves them as JSON plus the built frontend. It's read-only: no controls, and it never
+  serves reply text, prompts or anything from `private/`.
+- **Frontend:** React (Vite), built to static files that the backend serves.
+- **Status:** current notebook and unit, units done out of the total, the time left, failures, and live
+  telemetry (power, temperatures, memory).
+- **Results:** the comparison charts (prefill, decode, agent-shaped by concurrency, speculation acceptance,
+  power and temperature).
+- **Network:** it listens on the LAN (port 8790), so anyone on the home network can see summary numbers.
+  It polls lightly (one read every few seconds) so it doesn't disturb measurements, and its CPU use is
+  recorded alongside the other telemetry.
 
 ## 6. Production during a window
 
@@ -178,8 +183,12 @@ file and terminal tab. The page is built after the smoke run, from real summary 
 
 ## 8. Before the full run
 
-1. Review this doc together, then review the code in pieces: request engine, telemetry, runner, notebooks.
-2. **Smoke run** (~30 min): one small unit per config and phase, with production running. It checks the
+1. Review this doc together, then review the code in pieces: request engine, workloads, telemetry, servers,
+   runner, notebooks, dashboard.
+2. **Dry run** (no servers, a few seconds): the runner lists every unit it would run, in order, with its
+   settings and output folder, checks that every input file exists, and prints the time estimate. It runs
+   nothing.
+3. **Smoke run** (~30 min): one small unit per config and phase, with production running. It checks the
    pieces work, that 100K fits at concurrency 4, Ollama's per-slot context, and the time per unit. We look at
    the numbers together.
 3. Full run in a window you choose.
@@ -201,4 +210,6 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
 ## 10. Decisions log
 
 - 2026-12-11: 3 repetitions; reply cap 1024; one fixed set of sampling settings for all runtimes; Ollama
-  without speculation left out (section 2); a Claude artifact page for status and results (section 5.1).
+  without speculation left out (section 2); a status and results page (section 5.1).
+- 2026-12-11: the page is a local web app (Python backend, React frontend) on the LAN instead of a Claude
+  artifact; a dry run and a test execution come before the trials (section 8).
