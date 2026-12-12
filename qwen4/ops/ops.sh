@@ -85,7 +85,8 @@ down)
   if ollama_app_running; then
     touch "$ST/ollama-app-quit"; osascript -e 'quit app "Ollama"' 2>>"$LOG"
     for _ in $(seq 1 15); do port_free 11434 && break; sleep 2; done
-    port_free 11434 && log "Ollama.app quit (:11434 free)" || log "WARNING: Ollama.app quit, but :11434 still listening"
+    port_free 11434 && log "Ollama.app quit (:11434 free)" \
+      || log "WARNING: Ollama.app didn't quit (it can refuse an AppleScript quit): quit it from its menu bar icon; bench Server.start refuses to start while :11434 listens"
   fi
   "$0" watchdog "${2:-5}"
   sleep 10; "$0" status ;;
