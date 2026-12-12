@@ -122,6 +122,19 @@ Every config runs the same three phases, each as its own notebook.
 API used: oMLX and MTPLX take these on their OpenAI endpoint (`/v1/chat/completions`). Ollama's OpenAI endpoint drops `top_k` and `min_p`, so Ollama requests use its native `/api/chat` with the same values in `options`. The smoke run checks each runtime's logs to confirm the values were applied.
 
 Context window: **131072 tokens on every test server**, so 100K prompts fit. Production's oMLX uses 128K.
+
+Server settings (agreed 2026-12-12):
+- **Request limit 4 on every runtime**, since the tests never send more: oMLX `--max-concurrent-requests 4`,
+  Ollama `OLLAMA_NUM_PARALLEL=4`; MTPLX's own limit (16 lanes) is above 4. Production oMLX allows 8.
+- **KV cache at full precision everywhere.** Ollama runs with its default f16 KV cache, set explicitly, not
+  the home-lab LaunchAgent's `q8_0`, so it's on the same terms as oMLX and MTPLX. Flash attention is on.
+- **Fresh prompt caches per server start, deleted after its notebook.** Each start gets empty cache folders
+  (oMLX's paged SSD cache, MTPLX's SSD session bank); after the notebook their sizes are recorded and the
+  folders deleted. Nothing carries over between notebooks. oMLX keeps production's 12 GB hot cache.
+- **Short unmeasured warm-up after each start:** a load check, then one short request at each concurrency
+  (1, 2, 4), so first-request kernel compiles don't land in the first measured cell.
+- Each server starts with a clean environment: only the variables it needs, so nothing in a shell or
+  LaunchAgent changes its settings.
 Ollama's `OLLAMA_CONTEXT_LENGTH` may be divided across its 4 parallel slots; the smoke run checks this.
 
 ## 4. Metrics and telemetry
@@ -241,5 +254,7 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
   artifact; a dry run and a test execution come before the trials (section 8).
 - 2026-12-12: Hermes's production config now sends `x-session-affinity`, so Hermes-style jobs send it too
   (section 3C).
+- 2026-12-12: server settings: request limit 4, full-precision KV (Ollama f16), fresh caches deleted after
+  each notebook, short warm-up (section 4).
 - 2026-12-12: oMLX DFlash batches for Qwen4 (an earlier reading said it couldn't). How much speculation
   runs when requests are batched is measured per cell (section 2.1).
