@@ -1,0 +1,23 @@
+# uv project for the whole repository. Not an installable package: it pins the Python version and the
+# tools the code needs. From anywhere in the repo:
+#   uv sync                                   create .venv/ with Python 3.13 and the dev tools
+#   uv run ruff check .                       lint (config in ruff.toml)
+#   cd qwen4 && uv run python -m unittest discover -s bench/tests
+#
+# qwen4/bench uses only the standard library. Groups for the notebooks (Jupyter, plotting) and the
+# dashboard (Flask) are added with those pieces. bench/build_inputs.py needs transformers and xgrammar
+# and runs in the omlx-085 environment instead (see qwen4/README.md).
+
+[project]
+name = "local-qwen-benchmark"
+version = "0.2.0"
+description = "Benchmarks of local Qwen serving (oMLX, MTPLX, Ollama) on a Mac Studio for the home lab's agents"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["ruff>=0.15"]
+
+[tool.uv]
+package = false
