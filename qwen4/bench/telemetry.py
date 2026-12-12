@@ -260,6 +260,10 @@ class ProcessSampler(Sampler):
 
     A name whose root process is gone gets ``{"pids": 0}``.
 
+    When one name's tree contains another name's root, that subtree counts only under its own name. A unit
+    samples ``{"server": ..., "client": <the notebook kernel>}``, and the kernel started the server, so
+    without this the client's numbers would include the whole server.
+
     Args:
         path: The JSON Lines file to append rows to.
         roots: Names and their root process ids, for example ``{"server": 7991, "dashboard": 8123}``.
@@ -275,7 +279,7 @@ class ProcessSampler(Sampler):
     def sample(self) -> dict:
         table = _ps_table()
         wall = time.monotonic()
-        trees = {name: _tree(table, root) for name, root in self.roots.items()}
+        trees = _split_trees(table, self.roots)
         all_pids = sorted({p for pids in trees.values() for p in pids})
         footprints = _footprints(all_pids) if all_pids else {}
         row = {}
@@ -323,6 +327,18 @@ def _cpu_seconds(s: str) -> float:
     for part in s.split(":"):
         total = total * 60 + float(part)
     return days * 86400 + total
+
+
+def _split_trees(table: dict[int, tuple[int, float]], roots: dict[str, int]) -> dict[str, list[int]]:
+    """Each name's tree (``_tree``), minus any subtree that belongs to another name's root inside it."""
+    trees = {name: _tree(table, root) for name, root in roots.items()}
+    out = {}
+    for name, pids in trees.items():
+        inside = set(pids)
+        nested = [o for o, r in roots.items() if o != name and r in inside and r != roots[name]]
+        drop = {p for o in nested for p in trees[o]}
+        out[name] = [p for p in pids if p not in drop]
+    return out
 
 
 def _tree(table: dict[int, tuple[int, float]], root: int) -> list[int]:

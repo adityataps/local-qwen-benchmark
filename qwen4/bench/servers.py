@@ -357,7 +357,13 @@ class Server:
         self.launch = launch or launch_spec(cfg, self.workdir)
         self.proc: subprocess.Popen | None = None
         self.runtime: client.Runtime | None = None
-        self.info: dict = {"config": cfg.name, "kind": cfg.kind, "speculation": cfg.speculation, "note": cfg.note}
+        self.info: dict = {
+            "config": cfg.name,
+            "kind": cfg.kind,
+            "speculation": cfg.speculation,
+            "note": cfg.note,
+            "workdir": str(self.workdir.relative_to(SERVERS_DIR)) if self.workdir.is_relative_to(SERVERS_DIR) else None,
+        }
 
     @property
     def base_url(self) -> str:

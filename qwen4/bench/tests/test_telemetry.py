@@ -136,6 +136,13 @@ class ProcessTest(unittest.TestCase):
         self.assertEqual(sorted(telemetry._tree(table, 10)), [10, 11, 12])
         self.assertEqual(telemetry._tree(table, 99), [])
 
+    def test_nested_roots_split(self):
+        """A named root inside another name's tree counts only under its own name, with its descendants."""
+        table = {1: (0, 0), 10: (1, 0), 11: (10, 0), 12: (10, 0), 20: (1, 0)}
+        trees = telemetry._split_trees(table, {"client": 1, "server": 10})
+        self.assertEqual((sorted(trees["client"]), sorted(trees["server"])), ([1, 20], [10, 11, 12]))
+        self.assertEqual(telemetry._split_trees(table, {"a": 10, "b": 10}), {"a": [10, 12, 11], "b": [10, 12, 11]})
+
     def test_parse_footprint(self):
         """One footprint per process header line; the TOTAL and shared lines are ignored."""
         text = (
