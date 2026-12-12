@@ -1,0 +1,17 @@
+# Smoke run, step 2: the heaviest cells (100K at 4 at once, Hermes at 4 at once), repetition 0.
+# Checks memory at 100K x 4, Ollama's context per slot, and the slowest cells' times. Production down.
+notebooks/omlx-off/prefill.ipynb rep=0 cells=100K-c4
+notebooks/omlx-off/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/omlx-lmtp/prefill.ipynb rep=0 cells=100K-c4
+notebooks/omlx-lmtp/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/omlx-dflash/prefill.ipynb rep=0 cells=100K-c4
+notebooks/omlx-dflash/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/mtplx-off/prefill.ipynb rep=0 cells=100K-c4
+notebooks/mtplx-off/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/mtplx-mtp/prefill.ipynb rep=0 cells=100K-c4
+notebooks/mtplx-mtp/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/mtplx-dflash/prefill.ipynb rep=0 cells=100K-c4
+notebooks/mtplx-dflash/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/ollama-mtp/prefill.ipynb rep=0 cells=100K-c4
+notebooks/ollama-mtp/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/omlx085-lmtp/agent.ipynb rep=0 cells=hermes-c4-high

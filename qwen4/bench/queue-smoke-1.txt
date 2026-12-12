@@ -1,0 +1,25 @@
+# Smoke run, step 1 (design doc, section 8): one small cell per config and phase, repetition 0.
+# Runs with production up: uv run --group notebooks python -m bench.run_queue --queue bench/queue-smoke-1.txt --allow-production
+notebooks/omlx-off/prefill.ipynb rep=0 cells=8K-c1
+notebooks/omlx-off/decode.ipynb rep=0 cells=c1-high
+notebooks/omlx-off/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/omlx-lmtp/prefill.ipynb rep=0 cells=8K-c1
+notebooks/omlx-lmtp/decode.ipynb rep=0 cells=c1-high
+notebooks/omlx-lmtp/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/omlx-dflash/prefill.ipynb rep=0 cells=8K-c1
+notebooks/omlx-dflash/decode.ipynb rep=0 cells=c1-high
+notebooks/omlx-dflash/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/mtplx-off/prefill.ipynb rep=0 cells=8K-c1
+notebooks/mtplx-off/decode.ipynb rep=0 cells=c1-high
+notebooks/mtplx-off/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/mtplx-mtp/prefill.ipynb rep=0 cells=8K-c1
+notebooks/mtplx-mtp/decode.ipynb rep=0 cells=c1-high
+notebooks/mtplx-mtp/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/mtplx-dflash/prefill.ipynb rep=0 cells=8K-c1
+notebooks/mtplx-dflash/decode.ipynb rep=0 cells=c1-high
+notebooks/mtplx-dflash/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/ollama-mtp/prefill.ipynb rep=0 cells=8K-c1
+notebooks/ollama-mtp/decode.ipynb rep=0 cells=c1-high
+notebooks/ollama-mtp/agent.ipynb rep=0 cells=openclaw-c1-off
+notebooks/omlx085-lmtp/decode.ipynb rep=0 cells=c1-high
+notebooks/omlx085-lmtp/agent.ipynb rep=0 cells=openclaw-c1-off
