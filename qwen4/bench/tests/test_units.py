@@ -5,6 +5,7 @@ uv run python -m unittest discover -s bench/tests      (from qwen4/)
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -146,6 +147,21 @@ class UnitsTest(unittest.TestCase):
         self.assertFalse(u.done)
         self.assertTrue((u.dir / "requests.jsonl").exists())
         self.assertEqual(json.loads(u.summary_path.read_text())["counts"]["errors"], {"http": 1})
+
+    def test_dashboard_process_sampled(self):
+        """A live pid in runs/v2/dashboard.pid is sampled as "dashboard"; a dead one is ignored."""
+        units._workload = self.batches_workload
+        sleeper = subprocess.Popen(["sleep", "60"])
+        try:
+            units.RUNS.mkdir(parents=True, exist_ok=True)
+            (units.RUNS / "dashboard.pid").write_text(f"{sleeper.pid}\n")
+            units.run_phase("fake", "decode", 1, cells=["c1-high"], quiet_production=False)
+            u = units.units("fake", "decode", 1, ["c1-high"])[0]
+            self.assertIn("dashboard", json.loads(u.summary_path.read_text())["process"])
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+        self.assertIsNone(units.dashboard_pid())
 
     def test_unfinished_unit_set_aside(self):
         """A unit folder without done is moved aside and the unit runs again from the start."""

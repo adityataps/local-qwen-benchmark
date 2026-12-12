@@ -21,6 +21,8 @@ longer than ``MAX_STRING`` from every answer, so a text field that slipped into 
 
 Load on the machine
 -------------------
+While it runs, ``runs/v2/dashboard.pid`` holds its process id, and every unit samples its CPU and memory
+as ``process.dashboard`` in the unit summary.
 Each answer is cached for ``CACHE_S`` seconds, so many open browser tabs cost one set of reads. The frontend
 polls every few seconds. Live readings come from the tail of each file, not the whole file.
 """
@@ -30,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import sys
 import threading
 import time
@@ -288,11 +291,16 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
+    pid_file = units.RUNS / "dashboard.pid"  # so units sample this process's CPU and memory
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text(f"{os.getpid()}\n")
     print(f"dashboard on http://{a.host}:{a.port}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        pid_file.unlink(missing_ok=True)
     return 0
 
 

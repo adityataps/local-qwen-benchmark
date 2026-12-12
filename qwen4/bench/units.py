@@ -194,6 +194,28 @@ def run_phase(
     return out
 
 
+def dashboard_pid() -> int | None:
+    """The dashboard backend's process id, from ``runs/v2/dashboard.pid``, if that process is alive."""
+    try:
+        pid = int((RUNS / "dashboard.pid").read_text().strip())
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return None
+    return pid
+
+
+def process_roots(srv: servers.Server) -> dict[str, int]:
+    """The process trees a unit samples: the server, this client, and the dashboard if it's running.
+
+    The dashboard is sampled so its cost shows next to the measurements (design doc, section 5.1).
+    """
+    roots = {"server": srv.proc.pid, "client": os.getpid()}
+    pid = dashboard_pid()
+    if pid and pid not in roots.values():
+        roots["dashboard"] = pid
+    return roots
+
+
 class UnitFailed(RuntimeError):
     """Every measured request in a unit failed, so the unit isn't marked done."""
 
@@ -234,7 +256,7 @@ def run_unit(unit: Unit, srv: servers.Server) -> dict:
     offset = srv.log_offset()
     samplers = [
         telemetry.MacmonSampler(unit.dir / "machine.jsonl", command=MACMON_COMMAND),
-        telemetry.ProcessSampler(unit.dir / "process.jsonl", {"server": srv.proc.pid, "client": os.getpid()}),
+        telemetry.ProcessSampler(unit.dir / "process.jsonl", process_roots(srv)),
         telemetry.StatusPoller.for_runtime(srv.cfg.kind, srv.base_url, unit.dir / "runtime.jsonl"),
     ]
     for s in samplers:
