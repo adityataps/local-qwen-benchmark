@@ -285,6 +285,7 @@ OMLX_LOG = """2026-12-11 09:44:30,000 - omlx.scheduler - INFO - startup line bef
 2026-12-11 09:44:35,544 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[0] finish=stop tokens=5 cycles=2 tok/cycle=2.50 accept=1/3 (33.3%) depth[d1=1/2,d2=0/1,d3=0/0] emits[init=2,draft=1,bonus=0,verify=2] timing[backbone=126.8ms mtp=5.4ms sample=0.1ms cache=0.9ms]
 2026-12-11 09:44:40,878 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - MTP[1] finish=length tokens=8 cycles=4 tok/cycle=2.00 accept=2/6 (33.3%) emits[init=2,draft=2,bonus=0,verify=4] timing[backbone=73.3ms mtp=5.9ms sample=0.1ms cache=1.6ms]
 2026-12-11 09:44:41,000 - omlx.patches.mlx_lm_mtp.batch_generator - INFO - Lightning MTP batch parked: rows=4 standard_ms=12.000 cooldown=8
+2026-12-11 09:44:41,500 - omlx.patches.mlx_vlm_mtp.qwen35_vlm_model - INFO - Patched mlx_vlm.models.qwen3_5.Model.sanitize for MTP
 2026-12-11 09:44:42,000 - omlx.scheduler - INFO - vlm_mtp stats: request=abc finish=length rounds=10 accepted=20/30 (66.7%) tokens_per_round=3.00 emitted=30 block_size=4
 2026-12-11 09:44:43,000 - omlx.scheduler - INFO - vlm_mtp routing skipped for def: drafter is busy with 1 request(s); falling back to BatchGenerator
 2026-12-11 09:44:43,500 - omlx.scheduler - INFO - vlm_mtp routing skipped for ghi: scheduler contention (running=1 waiting=0 prefilling=0); falling back to BatchGenerator

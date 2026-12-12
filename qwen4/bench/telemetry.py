@@ -610,8 +610,10 @@ def _omlx_spec(lines, t0, t1) -> dict:
         batch_parked     oMLX's cost controller measured speculation as slower than plain decoding for a
                          batch and switched that batch to plain decoding for a cooldown. Many parks mean
                          speculation helped little at that concurrency.
-        vlm_mtp_lines    Lines from oMLX's separate ``vlm_mtp`` path, a single-request assistant drafter
-                         for Gemma 4 that Qwen4 doesn't use. Should stay 0; anything else means a config
+        vlm_mtp_lines    ``vlm_mtp stats:`` and ``vlm_mtp routing`` lines from oMLX's separate ``vlm_mtp``
+                         path, a single-request assistant drafter for Gemma 4 that Qwen4 doesn't use. (Its
+                         startup lines, from modules named ``mlx_vlm_mtp``, aren't counted.) Should stay 0;
+                         anything else means a config
                          isn't what we think it is.
 
     Times are local, without a zone.
@@ -629,7 +631,7 @@ def _omlx_spec(lines, t0, t1) -> dict:
             out["batch_parked"] += 1
         elif "Lightning MTP batch activated" in line:
             out["batch_activated"] += 1
-        elif "vlm_mtp" in line:
+        elif "vlm_mtp stats:" in line or "vlm_mtp routing" in line:
             out["vlm_mtp_lines"] += 1
     return {"omlx": _finish_spec(st), **out}
 
