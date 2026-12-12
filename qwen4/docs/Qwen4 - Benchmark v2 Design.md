@@ -207,7 +207,8 @@ is reachable from the local network.
 - `ops/ops.sh down` and `up` as before: OpenClaw gateway suspended, Hermes gateway stopped, production oMLX
   (:8002) stopped, and a watchdog that restores production at a deadline.
 - Added: stop the **Ollama.app** server (port 11434, starts at login) during the window. Otherwise it could
-  load a model mid-run.
+  load a model mid-run. `down` quits the app, since it restarts a killed server; `up` reopens it only if
+  `down` quit it. `Server.start` refuses to start while :8002 or :11434 is listening.
 - `ops/ops.sh hold` keeps production down between back-to-back notebooks.
 - Known: the Hermes gateway may get relaunched about 1 s after a stop by its desktop app. That's harmless,
   since it only targets :8002.
