@@ -47,6 +47,32 @@ Both DFlash2 configs use the identical drafter file (`RadixArk/Qwen4-35B-A3B-Dfl
 - **MTPLX `hyper`, `cooperative`, `mtp_cohort_experimental`.** They aren't the shipped default, and the probe
   showed them within a few percent of the default.
 
+### 2.1 How oMLX speculates when requests are batched (0.8.6rc1)
+
+Checked in oMLX's source on 2026-12-12. It decides how to read the oMLX results at concurrency 2 and 4.
+
+- **DFlash batches for Qwen4.** The DFlash2 drafter replaces the MTP head as the source of drafts inside
+  Lightning MTP's batched verify path (`omlx/speculative/dflash/__init__.py`). Verification, acceptance and
+  cache rollback are shared. The `dflash_enabled` setting's documentation (`omlx/model_settings.py`) lists
+  Qwen4 MoE among the models that "draft inside the batched engine". Lightning MTP and DFlash can't be on
+  together (`mtp_enabled` and `dflash_enabled` are mutually exclusive).
+- **Batching doesn't guarantee speculation.** Both speculate for a single request, and for a batch only when
+  its requests' cache positions line up: "unaligned continuous batches fall back to standard decoding
+  automatically" (`mtp_enabled`'s documentation). On top of that, a cost controller turns speculation off
+  ("parks" it) for a batch when it measures it slower than plain decoding, then tries again after a
+  cooldown. So at concurrency 2 and 4, part of the decoding may run without speculation. Telemetry counts
+  the park and activate events per cell, and tokens per verify step shows how much speculation helped.
+- **Some requests never speculate.** A request with non-neutral penalties, a grammar constraint, or
+  logprobs falls back to plain decoding, so every constraint stays enforced. Penalty processors are only
+  built at non-neutral values (`repetition_penalty != 1.0`, `presence_penalty != 0`,
+  `frequency_penalty != 0` in `omlx/scheduler.py`), so our fixed settings (section 3.1) don't trigger it.
+  The smoke run checks that speculative configs log their per-request `MTP[...]` lines.
+- **A different, single-request path exists: `vlm_mtp`.** It's an assistant drafter for Gemma 4
+  (`_route_to_vlm_mtp` in `omlx/scheduler.py`). It takes one request at a time and sends a request to plain
+  batching if another is running or waiting. Qwen4 doesn't use it. On 2026-12-12 it was first misread as
+  DFlash's path, which suggested oMLX DFlash couldn't batch; that was wrong. Telemetry counts any `vlm_mtp`
+  log line as a check that it never runs.
+
 ## 3. Tests (phases)
 
 Every config runs the same three phases, each as its own notebook.
@@ -215,3 +241,5 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
   artifact; a dry run and a test execution come before the trials (section 8).
 - 2026-12-12: Hermes's production config now sends `x-session-affinity`, so Hermes-style jobs send it too
   (section 3C).
+- 2026-12-12: oMLX DFlash batches for Qwen4 (an earlier reading said it couldn't). How much speculation
+  runs when requests are batched is measured per cell (section 2.1).
