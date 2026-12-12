@@ -1,7 +1,7 @@
 # Qwen4 serving benchmark v2: design (draft for review)
 
 Status: **agreed 2026-12-11** (sections 1–9). Code is reviewed in pieces before the smoke run.
-Replaces the scrapped Dec 11 full rerun (`windows/full_rerun.sh`), whose data is not used.
+Replaces the scrapped Dec 11 full rerun (`windows/full_rerun.sh` on branch `feat/qwen4-full-rerun`), whose data is not used.
 
 ## 1. The question
 
