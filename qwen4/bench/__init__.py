@@ -19,11 +19,12 @@ Read the modules in this order. Each one only uses the ones above it.
                   status endpoint; speculation stats per cell; summaries. Independent of the three above.
     servers       The eight test server configs, and Server, which starts one in a fresh working
                   folder, runs the load check and warm-up, and stops it. Uses client and telemetry.
+    units         One unit = config x phase x cell x repetition: runs it with telemetry, writes its
+                  files, its done marker and its committed summary. run_phase is one notebook's work.
     build_inputs  A one-time script that builds the prefill and decode prompts. Not imported by the
                   others.
 
-Still to come: ``units`` and ``run_queue`` (resumable units, the notebook queue and the dry run), and the
-dashboard.
+Still to come: ``run_queue`` (the notebook queue and the dry run), the notebooks, and the dashboard.
 
 How the pieces fit
 ------------------
