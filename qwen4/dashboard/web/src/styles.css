@@ -212,12 +212,19 @@ select {
 /* charts */
 .chart {
   position: relative;
+  max-width: 760px;
+}
+.chart.small {
+  max-width: none;
 }
 svg {
   display: block;
   width: 100%;
   height: auto;
   overflow: visible;
+}
+svg.bars {
+  max-width: 760px;
 }
 .bars .label,
 .bars .value,

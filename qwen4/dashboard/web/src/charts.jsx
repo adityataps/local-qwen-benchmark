@@ -21,6 +21,7 @@ export function BarChart({ rows, digits, unit }) {
   const plotW = width - LABEL_W - VALUE_W;
   const max = Math.max(0, ...rows.map((r) => num(r.value) ?? 0)) || 1;
   const height = rows.length * (BAR_H + GAP) + GAP;
+  const barW = (value) => (num(value) === null ? 0 : Math.max(2, (num(value) / max) * plotW));
   return (
     <div className="chart">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="bar chart" className="bars">
@@ -28,7 +29,7 @@ export function BarChart({ rows, digits, unit }) {
         {rows.map((r, i) => {
           const y = GAP + i * (BAR_H + GAP);
           const v = num(r.value);
-          const w = v === null ? 0 : Math.max(2, (v / max) * plotW);
+          const w = barW(v);
           const on = hover === i;
           return (
             <g
@@ -57,7 +58,15 @@ export function BarChart({ rows, digits, unit }) {
         })}
       </svg>
       {hover !== null && rows[hover] && (
-        <div className="tip" style={{ top: GAP + hover * (BAR_H + GAP) + BAR_H + 4, left: LABEL_W }}>
+        <div
+          className="tip"
+          style={{
+            // percentages of the drawing, so the tip stays on its bar at any width
+            top: `${((GAP + hover * (BAR_H + GAP) + BAR_H / 2) / height) * 100}%`,
+            left: `${((LABEL_W + barW(rows[hover].value) + VALUE_W) / width) * 100}%`,
+            transform: "translateY(-50%)",
+          }}
+        >
           <strong>
             {fmt(rows[hover].value, digits)} {unit}
           </strong>
