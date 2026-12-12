@@ -240,7 +240,8 @@ def build_body(rt: Runtime, req: Request) -> dict:
     settings and the job's seed. Ollama gets them as ``options`` plus ``think``. The OpenAI-style runtimes
     get them as top-level fields, plus ``stream_options.include_usage`` so the last event carries the token
     counts, and ``tool_choice: auto`` when there are tools. The reply cap is sent as both ``max_tokens`` and
-    ``max_completion_tokens`` because the runtimes differ in which one they read.
+    ``max_completion_tokens`` because the runtimes differ in which one they read. Ollama's messages go
+    through ``ollama_messages`` first.
 
     Args:
         rt: The runtime to send to.
@@ -255,7 +256,7 @@ def build_body(rt: Runtime, req: Request) -> dict:
         opts.update(num_predict=req.max_tokens, seed=seed)
         body = {
             "model": rt.model,
-            "messages": req.messages,
+            "messages": ollama_messages(req.messages),
             "stream": True,
             "think": req.thinking if req.thinking != "off" else False,
             "options": opts,
@@ -278,6 +279,42 @@ def build_body(rt: Runtime, req: Request) -> dict:
         body["tools"] = req.tools
         body["tool_choice"] = "auto"
     return body
+
+
+def ollama_messages(messages: list[dict]) -> list[dict]:
+    """Return the messages in the shape Ollama's native ``/api/chat`` accepts.
+
+    OpenAI-style history, such as Hermes's, carries each tool call's ``function.arguments`` as a JSON
+    string. Ollama wants an object there and answers HTTP 400 ("Value looks like object, but can't find
+    closing '}' symbol") otherwise. Ollama's own OpenAI-compatible endpoint makes the same conversion.
+    Arguments that are already objects, or that aren't valid JSON, are left as they are. The input isn't
+    changed.
+
+    Args:
+        messages: Chat messages in OpenAI format.
+
+    Returns:
+        The messages, copied where a tool call needed converting.
+    """
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls")
+        if calls:
+            fixed = []
+            for tc in calls:
+                fn = tc.get("function") or {}
+                args = fn.get("arguments")
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        pass
+                    else:
+                        tc = {**tc, "function": {**fn, "arguments": args}}
+                fixed.append(tc)
+            m = {**m, "tool_calls": fixed}
+        out.append(m)
+    return out
 
 
 def send(rt: Runtime, req: Request) -> Result:

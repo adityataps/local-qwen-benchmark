@@ -132,6 +132,21 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(out["done"], [])
         self.assertIsNotNone(json.loads((Path(out["server"]) / "server.json").read_text()).get("stopped_at"))
 
+    def test_all_requests_failed_is_not_done(self):
+        """A unit whose measured requests all fail keeps its files but gets no done, and the phase raises."""
+
+        def failing(unit):
+            bad = client.Request(f"{unit.key}/b0/0", [{"role": "user", "content": "FAIL-ME"}], 8, "off", timeout_s=30)
+            return "batches", [[bad]]
+
+        units._workload = failing
+        u = units.units("fake", "decode", 1, ["c1-high"])[0]
+        with self.assertRaises(units.UnitFailed):
+            units.run_phase("fake", "decode", 1, cells=["c1-high"], quiet_production=False)
+        self.assertFalse(u.done)
+        self.assertTrue((u.dir / "requests.jsonl").exists())
+        self.assertEqual(json.loads(u.summary_path.read_text())["counts"]["errors"], {"http": 1})
+
     def test_unfinished_unit_set_aside(self):
         """A unit folder without done is moved aside and the unit runs again from the start."""
         units._workload = self.batches_workload

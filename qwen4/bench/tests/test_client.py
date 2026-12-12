@@ -166,6 +166,24 @@ class ClientTest(unittest.TestCase):
         self.assertIs(SEEN[-1]["think"], False)
         self.assertEqual(r.error_kind, "truncated")
 
+    def test_ollama_tool_call_arguments_become_objects(self):
+        """OpenAI-style string arguments are sent to Ollama as objects; other runtimes get them unchanged."""
+        call = {"id": "c1", "type": "function", "function": {"name": "f", "arguments": '{"a": 1}'}}
+        msgs = [
+            {"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+            {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "g", "arguments": "not json"}}]},
+        ]
+        req = client.Request("j", msgs, 8, "off")
+        sent = client.build_body(client.Runtime("ollama", self.base, "m"), req)["messages"]
+        self.assertEqual(sent[0]["tool_calls"][0]["function"]["arguments"], {"a": 1})
+        self.assertEqual(sent[0]["tool_calls"][0]["id"], "c1")
+        self.assertEqual(sent[1], msgs[1])
+        self.assertEqual(sent[2]["tool_calls"][0]["function"]["arguments"], "not json")
+        self.assertEqual(call["function"]["arguments"], '{"a": 1}')  # the input isn't changed
+        openai = client.build_body(client.Runtime("omlx", self.base, "m"), req)["messages"]
+        self.assertIs(openai, msgs)
+
     def test_ollama_error_line(self):
         """An Ollama line with an "error" key is a "stream" error."""
         SCENARIO["/api/chat"] = (200, json.dumps({"error": "model failed to load"}) + "\n")

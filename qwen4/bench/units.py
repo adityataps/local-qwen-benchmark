@@ -194,11 +194,19 @@ def run_phase(
     return out
 
 
+class UnitFailed(RuntimeError):
+    """Every measured request in a unit failed, so the unit isn't marked done."""
+
+
 def run_unit(unit: Unit, srv: servers.Server) -> dict:
     """Run one unit against a running server and write its files. Returns the summary.
 
+    A unit whose measured requests all failed gets its files and summary but no ``done``, so the run stops
+    there and the unit runs again next time: a systematic failure shouldn't pass as a finished unit.
+
     Raises:
         servers.ServerError: The server process exited during the unit. ``done`` is not written.
+        UnitFailed: Every measured request failed. ``done`` is not written.
     """
     _set_aside(unit)
     unit.dir.mkdir(parents=True)
@@ -266,6 +274,9 @@ def run_unit(unit: Unit, srv: servers.Server) -> dict:
         server=srv.info,
     )
     write_summary(unit, summary)
+    counts = summary["counts"]
+    if counts["measured"] and not counts["ok"]:
+        raise UnitFailed(f"{unit.key}: all {counts['measured']} measured requests failed: {counts['errors']}")
     (unit.dir / "done").write_text(datetime.now(UTC).isoformat() + "\n")
     _record_duration(unit, t1 - t0)
     return summary
