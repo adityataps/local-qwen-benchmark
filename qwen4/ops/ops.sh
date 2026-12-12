@@ -2,12 +2,16 @@
 # Take production down for a test window and bring it back.
 #
 #   ops/ops.sh down [hours]      suspend the OpenClaw gateway (drains active work first), stop the
-#                            Hermes gateway, wait for prod oMLX to go idle, stop prod oMLX, and arm
+#                            Hermes gateway, wait for prod oMLX to go idle, stop prod oMLX, quit
+#                            Ollama.app (its server on :11434 could load a model mid-run), and arm
 #                            the watchdog (default 5 h)
-#   ops/ops.sh up                stop test servers, restore prod oMLX (:8002), Hermes, resume OpenClaw
+#   ops/ops.sh up                stop test servers (:8003, Ollama :11435), restore prod oMLX (:8002),
+#                            reopen Ollama.app if `down` quit it, Hermes, resume OpenClaw
 #   ops/ops.sh status            show what is running
 #   ops/ops.sh renew             re-issue the OpenClaw suspension lease (the renewer calls this)
-#   ops/ops.sh watchdog <hours>  detached safety net: runs `up` at the deadline unless `up` already ran
+#   ops/ops.sh watchdog <hours>  detached safety net: runs `up --force` at the deadline unless `up` already ran
+#   ops/ops.sh hold | release    hold: plain `up` does nothing (keeps production down between back-to-back
+#                            notebooks); release: undo. The watchdog's `up --force` ignores the hold.
 #
 # State (suspension id, watchdog marker) lives in runs/ops/. Nothing here edits any config.
 set -u
@@ -29,7 +33,10 @@ hermes_domain() {  # the launchd domain the Hermes gateway is loaded in, if any:
 }
 prod_healthy() { curl -s -m 5 http://127.0.0.1:8002/v1/models | grep -q '"id"'; }
 
-stop_port() {  # kill whatever listens on a port (test servers only: 8003 oMLX, 11434 Ollama)
+ollama_app_running() { pgrep -x Ollama >/dev/null; }  # the app; its server is a child process
+port_free() { [ -z "$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null)" ]; }
+
+stop_port() {  # kill whatever listens on a port (test servers only: 8003 oMLX/MTPLX, 11435 Ollama)
   local pids; pids="$(lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null)"
   [ -z "$pids" ] && return 0
   log "stopping listener on :$1 (pids: $(echo $pids))"; kill $pids 2>/dev/null
@@ -54,6 +61,9 @@ print(d.get("suspensionId") or "")' "$ST/openclaw-expires")"
 
 case "${1:-status}" in
 down)
+  if [ -f "$ST/window-open" ] && [ -s "$ST/openclaw-suspension-ids" ]; then
+    log "== down (window already open: keeping the current OpenClaw suspension and its renewer)"
+  else
   touch "$ST/window-open"
   log "== down"
   # OpenClaw's suspension is a short lease (it lapsed after ~2 min on 2026-12-04), so a detached
@@ -64,17 +74,32 @@ down)
     || log "WARNING: OpenClaw suspend gave no id: $(head -c 300 "$ST/openclaw-suspend.json")"
   nohup bash -c "while [ -f '$ST/window-open' ]; do sleep 45; [ -f '$ST/window-open' ] && '$0' renew; done" >/dev/null 2>&1 &
   log "OpenClaw suspension renewer started (pid $!)"
+  fi
   for _ in 1 2 3; do hd="$(hermes_domain)" || break; launchctl bootout "$hd/$HERMES_LABEL" 2>>"$LOG"; log "Hermes gateway stopped ($hd)"; sleep 1; done
   for _ in $(seq 1 20); do  # prod log quiet for 60 s = nothing in flight
     idle=$(( $(date +%s) - $(stat -f %m "$PROD_LOG" 2>/dev/null || echo 0) )); [ "$idle" -ge 60 ] && break
     log "prod oMLX busy (log written ${idle}s ago); waiting"; sleep 15
   done
   if loaded "$U/$PROD_LABEL"; then launchctl bootout "$U/$PROD_LABEL" 2>>"$LOG"; log "prod oMLX stopped"; fi
+  # Ollama.app supervises its own `ollama serve` and would restart a killed server, so quit the app.
+  if ollama_app_running; then
+    touch "$ST/ollama-app-quit"; osascript -e 'quit app "Ollama"' 2>>"$LOG"
+    for _ in $(seq 1 15); do port_free 11434 && break; sleep 2; done
+    port_free 11434 && log "Ollama.app quit (:11434 free)" || log "WARNING: Ollama.app quit, but :11434 still listening"
+  fi
   "$0" watchdog "${2:-5}"
   sleep 10; "$0" status ;;
 up)
+  if [ -f "$ST/hold" ] && [ "${2:-}" != --force ]; then
+    log "== up skipped: production is held down (ops/ops.sh release, then up)"; exit 0
+  fi
   log "== up"
-  stop_port 8003; stop_port 11434
+  stop_port 8003; stop_port 11435
+  if [ -f "$ST/ollama-app-quit" ]; then  # only reopen it if `down` quit it
+    open -g -a Ollama 2>>"$LOG"; rm -f "$ST/ollama-app-quit"
+    for _ in $(seq 1 15); do port_free 11434 || break; sleep 2; done
+    port_free 11434 && log "WARNING: Ollama.app reopened, but :11434 not listening yet" || log "Ollama.app reopened (:11434)"
+  fi
   loaded "$U/$PROD_LABEL" || { launchctl bootstrap "$U" "$PROD_PLIST" 2>>"$LOG"; log "prod oMLX bootstrapped"; }
   for _ in $(seq 1 60); do prod_healthy && break; sleep 5; done
   prod_healthy && log "prod oMLX healthy on :8002" || log "ERROR: prod oMLX not healthy after 5 min"
@@ -97,16 +122,20 @@ watchdog)
   hours="${2:-4}"; deadline=$(( $(date +%s) + hours * 3600 ))
   echo "$deadline" >"$ST/watchdog-deadline"
   nohup bash -c "while [ \$(date +%s) -lt $deadline ]; do sleep 60; [ -f '$ST/window-open' ] || exit 0; done
-    [ -f '$ST/window-open' ] && { echo \"\$(date '+%F %T') watchdog deadline reached: restoring\" >>'$LOG'; '$0' up; }" \
+    [ -f '$ST/window-open' ] && { echo \"\$(date '+%F %T') watchdog deadline reached: restoring\" >>'$LOG'; '$0' up --force; }" \
     >/dev/null 2>&1 &
   log "watchdog armed: restores prod at $(date -r $deadline '+%F %T') unless 'up' runs first (pid $!)" ;;
+hold)    touch "$ST/hold"; log "== hold: plain 'up' does nothing until 'release'" ;;
+release) rm -f "$ST/hold"; log "== release: 'up' restores production again" ;;
 status)
   echo "prod oMLX   : $(loaded $U/$PROD_LABEL && echo loaded || echo stopped), $(prod_healthy && echo 'healthy on :8002' || echo 'no answer on :8002')"
   echo "Hermes gw   : $(hd="$(hermes_domain)" && echo "running ($hd)" || echo stopped)"
   echo "OpenClaw gw : $([ -s "$ST/openclaw-suspension-ids" ] && echo "suspended by ops.sh (lease expires $(cat "$ST/openclaw-expires" 2>/dev/null))" || echo 'not suspended by ops.sh')"
   echo "test :8003  : $(lsof -tiTCP:8003 -sTCP:LISTEN >/dev/null 2>&1 && echo listening || echo free)"
-  echo "ollama      : $(lsof -tiTCP:11434 -sTCP:LISTEN >/dev/null 2>&1 && echo listening || echo free)"
+  echo "Ollama.app  : $(ollama_app_running && echo running || echo 'not running'), :11434 $(port_free 11434 && echo free || echo listening)$([ -f "$ST/ollama-app-quit" ] && echo ' (quit by ops.sh)')"
+  echo "test :11435 : $(port_free 11435 && echo free || echo listening)"
+  [ -f "$ST/hold" ] && echo "hold        : ON (plain 'up' does nothing)"
   [ -f "$ST/window-open" ] && echo "window      : OPEN (watchdog deadline $( [ -f "$ST/watchdog-deadline" ] && date -r "$(cat "$ST/watchdog-deadline")" '+%T' || echo none))"; true
   ;;
-*) echo "usage: $0 down|up|status|watchdog <hours>"; exit 2 ;;
+*) echo "usage: $0 down|up [--force]|status|watchdog <hours>|hold|release"; exit 2 ;;
 esac
