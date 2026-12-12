@@ -218,9 +218,9 @@ function Queue({ q }) {
 
 /** What the x axis is per phase, and which cell parts are picked with filters instead. */
 const AXES = {
-  prefill: { x: "size", title: "prompt size (tokens)", filters: ["conc"] },
-  decode: { x: "conc", title: "concurrent requests", filters: ["think"] },
-  agent: { x: "conc", title: "concurrent conversations", filters: ["env", "think"] },
+  prefill: { x: "size", title: "prompt size (tokens, linear scale)", filters: ["conc"] },
+  decode: { x: "conc", title: "concurrent requests (linear scale)", filters: ["think"] },
+  agent: { x: "conc", title: "concurrent conversations (linear scale)", filters: ["env", "think"] },
 };
 const FILTER_LABEL = { conc: (v) => `${v} at once`, think: (v) => `thinking ${v}`, env: (v) => v };
 const sizeK = (s) => parseInt(s, 10);
@@ -254,7 +254,7 @@ function Results({ summaries }) {
   }
   const rowsIn = phasePool.filter((r) => axis.filters.every((f) => r.c[f] === chosen[f]));
   const xVals = [...new Set(rowsIn.map((r) => r.c[axis.x]))].sort((a, b) => (axis.x === "size" ? sizeK(a) - sizeK(b) : a - b));
-  const xs = xVals.map((v) => ({ key: String(v), label: String(v) }));
+  const xs = xVals.map((v) => ({ key: String(v), label: String(v), value: axis.x === "size" ? sizeK(v) : v }));
   const byConfig = {};
   for (const { s, c } of rowsIn) ((byConfig[s.unit.config] ||= {})[String(c[axis.x])] ||= []).push(metric.get(s));
   const configs = CONFIG_ORDER.filter((c) => c in byConfig).concat(Object.keys(byConfig).filter((c) => !CONFIG_ORDER.includes(c)));

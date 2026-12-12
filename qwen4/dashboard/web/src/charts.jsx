@@ -125,7 +125,7 @@ function niceScale(max) {
 /**
  * One line per series across categorical x positions.
  * @param {{
- *   xs: {key: string, label: string}[],
+ *   xs: {key: string, label: string, value: number}[],   value places the point on a linear x scale
  *   series: {name: string, style: {color: string, dash: string, marker: string}, points: Object<string, {v: number|null, detail?: string}>}[],
  *   xTitle: string, unit: string, digits: number,
  * }} props
@@ -149,7 +149,10 @@ export function SeriesChart({ xs, series, xTitle, unit, digits }) {
   const shown = series.filter((s) => !hidden.has(s.name));
   const vals = shown.flatMap((s) => xs.map((x) => num(s.points[x.key]?.v))).filter((v) => v !== null);
   const { top, step } = niceScale(Math.max(0, ...vals));
-  const xAt = (i) => pad.l + (xs.length < 2 ? 0.5 : i / (xs.length - 1)) * (width - pad.l - pad.r);
+  // Linear in the real value (concurrency, or prompt size in K), so gaps between points are to scale.
+  const x0 = Math.min(...xs.map((x) => x.value));
+  const x1 = Math.max(...xs.map((x) => x.value));
+  const xAt = (i) => pad.l + (x1 > x0 ? (xs[i].value - x0) / (x1 - x0) : 0.5) * (width - pad.l - pad.r);
   const yAt = (v) => pad.t + (1 - v / top) * (height - pad.t - pad.b);
   const ticks = [];
   for (let v = 0; v <= top + step / 2; v += step) ticks.push(v);
@@ -224,9 +227,12 @@ export function SeriesChart({ xs, series, xTitle, unit, digits }) {
           </g>
         ))}
         {xs.map((x, i) => (
-          <text key={x.key} x={xAt(i)} y={height - pad.b + 18} className="tick" textAnchor="middle">
-            {x.label}
-          </text>
+          <g key={x.key}>
+            <line x1={xAt(i)} x2={xAt(i)} y1={pad.t} y2={height - pad.b} className="grid" />
+            <text x={xAt(i)} y={height - pad.b + 18} className="tick" textAnchor="middle">
+              {x.label}
+            </text>
+          </g>
         ))}
         <text x={(pad.l + width - pad.r) / 2} y={height - 4} className="tick" textAnchor="middle">
           {xTitle}
@@ -252,7 +258,7 @@ export function SeriesChart({ xs, series, xTitle, unit, digits }) {
           style={{
             top: `${(pad.t / height) * 100}%`,
             left: `${(xAt(hover) / width) * 100}%`,
-            transform: hover > xs.length / 2 ? "translateX(calc(-100% - 12px))" : "translateX(12px)",
+            transform: xAt(hover) > width / 2 ? "translateX(calc(-100% - 12px))" : "translateX(12px)",
           }}
         >
           <span className="muted">
