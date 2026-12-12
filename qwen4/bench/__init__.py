@@ -17,16 +17,19 @@ Read the modules in this order. Each one only uses the ones above it.
                   ordered conversations for the agent-shaped test.
     telemetry     Background samplers for the machine (macmon), the server process and the runtime's
                   status endpoint; speculation stats per cell; summaries. Independent of the three above.
+    servers       The eight test server configs, and Server, which starts one in a fresh working
+                  folder, runs the load check and warm-up, and stops it. Uses client and telemetry.
     build_inputs  A one-time script that builds the prefill and decode prompts. Not imported by the
                   others.
 
-Still to come: ``servers`` (start and stop each runtime config), ``units`` and ``run_queue`` (resumable
-units, the notebook queue and the dry run), and the dashboard.
+Still to come: ``units`` and ``run_queue`` (resumable units, the notebook queue and the dry run), and the
+dashboard.
 
 How the pieces fit
 ------------------
 One notebook runs one test (phase) for one runtime config::
 
+    servers.Server(servers.CONFIGS[name]).start()  -> a fresh test server; then load_check, warm_up
     workloads.cells("decode")                      -> the 6 decode cells
     workloads.batches(cell, rep=1)                 -> that cell's requests, grouped in batches
     drive.run_batches(runtime, batches, on_result) -> sends them; on_result saves each Result

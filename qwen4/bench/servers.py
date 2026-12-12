@@ -12,6 +12,18 @@ Settings every config shares (agreed 2026-12-12):
     server's settings. ``HF_HUB_OFFLINE=1``, so no runtime downloads anything.
     Fresh prompt-cache folders inside the server's own working folder, deleted after its notebook.
 
+Starting and stopping is ``Server``::
+
+    with Server(CONFIGS["omlx-lmtp"]).start() as srv:   # fresh working folder, waits until ready
+        srv.load_check()                                 # 37 * 43, must answer 1591
+        srv.warm_up()                                    # unmeasured requests at 1, 2 and 4 at once
+        offset = srv.log_offset()                        # for telemetry.spec_stats
+        ...                                              # the notebook's cells, against srv.runtime
+    # leaving the block stops the server, records the cache folders' sizes and deletes them
+
+Each start writes ``server.json`` in its working folder: the config, command, environment, version, process
+id, ready time, load check, warm-up and cache sizes. Never any reply text.
+
 Ports: oMLX and MTPLX on 8003, Ollama on 11435. Production uses 8002 (oMLX) and 11434 (Ollama.app), and is
 never touched here.
 
@@ -27,8 +39,20 @@ Weights:
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
+
+from bench import client, telemetry
 
 TRIAL = Path.home() / ".local/share/llm-serving-trial"
 """Where the runtimes and weights are installed on the Mac Studio."""
@@ -296,3 +320,280 @@ def launch_spec(cfg: Config, workdir: Path) -> Launch:
             version_argv=[str(cfg.install), "--version"],
         )
     raise ValueError(cfg.kind)
+
+
+class ServerError(RuntimeError):
+    """A test server couldn't be started, didn't come up, or failed its load check."""
+
+
+LOAD_CHECK = "What is 37*43? Reply with only the number."
+"""The load check's question. The answer must contain ``1591``."""
+
+
+class Server:
+    """One test server process: start it in a fresh working folder, check it, stop it.
+
+    Attributes:
+        cfg: The config.
+        workdir: The working folder: state, caches, ``server.log`` and ``server.json``.
+        launch: The Launch built for it.
+        proc: The server process, once started.
+        runtime: How ``client`` reaches it, once it's ready.
+        info: What goes in ``server.json``.
+    """
+
+    def __init__(self, cfg: Config, workdir: Path | None = None, launch: Launch | None = None):
+        """Prepare, without starting anything.
+
+        Args:
+            cfg: The config.
+            workdir: The working folder. By default a new one, ``SERVERS_DIR/<config>/<UTC time>``.
+            launch: Use this Launch instead of ``launch_spec``'s. For tests.
+        """
+        self.cfg = cfg
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        self.workdir = Path(workdir) if workdir else SERVERS_DIR / cfg.name / stamp
+        self.launch = launch or launch_spec(cfg, self.workdir)
+        self.proc: subprocess.Popen | None = None
+        self.runtime: client.Runtime | None = None
+        self.info: dict = {"config": cfg.name, "kind": cfg.kind, "speculation": cfg.speculation, "note": cfg.note}
+
+    @property
+    def base_url(self) -> str:
+        """The server's address, such as ``http://127.0.0.1:8003``."""
+        return f"http://127.0.0.1:{self.cfg.port}"
+
+    @property
+    def log_path(self) -> Path:
+        """The server's combined stdout and stderr."""
+        return self.workdir / "server.log"
+
+    def log_offset(self) -> int:
+        """The log's current size in bytes. Pass it to ``telemetry.spec_stats`` to read only what follows."""
+        return self.log_path.stat().st_size if self.log_path.exists() else 0
+
+    # ---------------------------------------------------------------- start
+
+    def start(self, quiet_production: bool = True, ready_timeout_s: float = 900.0) -> Server:
+        """Start the server and wait until it answers.
+
+        Args:
+            quiet_production: Refuse to start unless nothing listens on production's ports
+                (``PRODUCTION_PORTS``), so a measurement never shares the machine with production. Run
+                ``ops/ops.sh down`` first. Tests turn this off.
+            ready_timeout_s: How long to wait for the model to load.
+
+        Returns:
+            This Server, so ``with Server(cfg).start() as srv:`` works.
+
+        Raises:
+            ServerError: The port is busy, production is up, the working folder was already used, the
+                process exited before it was ready, or it wasn't ready in time. A process that started is
+                stopped before raising.
+        """
+        if port_open(self.cfg.port):
+            raise ServerError(f"port {self.cfg.port} is busy")
+        if quiet_production:
+            busy = [f"{name} (:{port})" for name, port in PRODUCTION_PORTS.items() if port_open(port)]
+            if busy:
+                raise ServerError(f"production is up: {', '.join(busy)}; run ops/ops.sh down first")
+        if self.workdir.exists() and any(self.workdir.iterdir()):
+            raise ServerError(f"{self.workdir} was already used")
+        self._prepare()
+        self.info.update(
+            argv=self.launch.argv,
+            env=self.launch.env,
+            version=_version(self.launch.version_argv, self.launch.env),
+            port=self.cfg.port,
+            cache_dirs=[str(d) for d in self.launch.cache_dirs],
+        )
+        log = open(self.log_path, "ab")
+        try:
+            self.proc = subprocess.Popen(
+                self.launch.argv,
+                env=self.launch.env,
+                cwd=self.workdir,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,  # its own process group, so stop() reaches its children too
+            )
+        finally:
+            log.close()
+        self.info.update(pid=self.proc.pid, started_at=time.time())
+        self._save()
+        try:
+            self._wait_ready(ready_timeout_s)
+            self.runtime = client.Runtime(self.cfg.kind, self.base_url, self.launch.model or self._served_model())
+        except BaseException:
+            self.stop()
+            raise
+        self.info.update(ready_at=time.time(), model=self.runtime.model)
+        self.info["load_s"] = self.info["ready_at"] - self.info["started_at"]
+        self._save()
+        return self
+
+    def _prepare(self) -> None:
+        """Create the working folder, its settings files, model links and empty cache folders."""
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        for path, text in self.launch.files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        for link, target in self.launch.links.items():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
+        for d in self.launch.cache_dirs:
+            d.mkdir(parents=True, exist_ok=True)
+
+    def _wait_ready(self, timeout_s: float) -> None:
+        """Poll the ready path every 2 s until it answers 200, the process exits, or time runs out."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                raise ServerError(
+                    f"{self.cfg.name} exited with {self.proc.returncode} before it was ready; see {self.log_path}"
+                )
+            if _get(self.base_url + self.launch.ready_path, timeout_s=3) is not None:
+                return
+            time.sleep(2)
+        raise ServerError(f"{self.cfg.name} wasn't ready after {timeout_s:.0f} s; see {self.log_path}")
+
+    def _served_model(self) -> str:
+        """The first model id in ``/v1/models`` (MTPLX names its model itself)."""
+        body = _get(self.base_url + "/v1/models", timeout_s=10)
+        try:
+            return json.loads(body)["data"][0]["id"]
+        except (TypeError, ValueError, KeyError, IndexError) as e:
+            raise ServerError(f"couldn't read the model id from /v1/models: {e}") from e
+
+    # ---------------------------------------------------------------- checks
+
+    def load_check(self, timeout_s: float = 600.0) -> None:
+        """Ask ``LOAD_CHECK`` with thinking off and require ``1591`` in the reply.
+
+        The first request also loads Ollama's model. Records whether it passed and how long it took, never
+        the reply.
+
+        Raises:
+            ServerError: The request failed or the answer was wrong.
+        """
+        r = client.send(
+            self.runtime,
+            client.Request("load-check", [{"role": "user", "content": LOAD_CHECK}], 32, "off", timeout_s=timeout_s),
+        )
+        passed = r.ok and "1591" in r.content
+        self.info["load_check"] = {"passed": passed, "s": r.t_done - r.t_send, "error": r.error}
+        self._save()
+        if not passed:
+            raise ServerError(f"load check failed: {r.error or 'wrong answer'}")
+
+    def warm_up(self, concurrency: tuple[int, ...] = (1, 2, 4), max_tokens: int = 64) -> None:
+        """Unmeasured requests at each concurrency, so first-use kernel compiles happen here.
+
+        Each round sends ``n`` different short questions at once, thinking off. Records each round's
+        duration and how many succeeded. Failures are recorded, not raised: the load check already showed
+        the server answers, and the cells will record any errors that persist.
+        """
+        rounds = []
+        for n in concurrency:
+            reqs = [
+                client.Request(f"warm-up/c{n}/{i}", [{"role": "user", "content": f"Count from {i + 1} to {i + 20}."}], max_tokens, "off")
+                for i in range(n)
+            ]  # fmt: skip
+            results: list = [None] * n
+
+            def run(i, req, results=results):
+                results[i] = client.send(self.runtime, req)
+
+            t0 = time.time()
+            threads = [threading.Thread(target=run, args=(i, q)) for i, q in enumerate(reqs)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            rounds.append({"concurrency": n, "ok": sum(r.ok for r in results), "s": time.time() - t0})
+        self.info["warm_up"] = rounds
+        self._save()
+
+    # ---------------------------------------------------------------- stop
+
+    def stop(self, timeout_s: float = 60.0, delete_caches: bool = True) -> None:
+        """Stop the server, then record the cache folders' sizes and delete them.
+
+        Sends SIGTERM to the server's process group, waits up to ``timeout_s``, then SIGKILL. Only this
+        server's own process group is signalled. Safe to call more than once.
+
+        Args:
+            timeout_s: How long to wait after SIGTERM.
+            delete_caches: Delete the cache folders after recording their sizes (the agreed default).
+        """
+        if self.proc is not None and self.proc.returncode is None:
+            _signal_group(self.proc, signal.SIGTERM)
+            try:
+                self.proc.wait(timeout=timeout_s)
+                self.info["stop"] = "terminated"
+            except subprocess.TimeoutExpired:
+                _signal_group(self.proc, signal.SIGKILL)
+                self.proc.wait(timeout=30)
+                self.info["stop"] = "killed"
+            self.info.update(stopped_at=time.time(), exit_code=self.proc.returncode)
+        if self.launch.cache_dirs and "cache_bytes" not in self.info:
+            self.info["cache_bytes"] = {str(d): telemetry.dir_bytes(d) for d in self.launch.cache_dirs}
+            if delete_caches:
+                for d in self.launch.cache_dirs:
+                    if d.is_relative_to(self.workdir):  # never anything outside the working folder
+                        shutil.rmtree(d, ignore_errors=True)
+                self.info["caches_deleted"] = True
+        if self.workdir.exists():
+            self._save()
+
+    def __enter__(self) -> Server:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.stop()
+
+    def _save(self) -> None:
+        """Write ``server.json``."""
+        (self.workdir / "server.json").write_text(json.dumps(self.info, indent=2, default=str) + "\n")
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def port_open(port: int, host: str = "127.0.0.1") -> bool:
+    """True if something accepts connections on ``host:port``."""
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+def _get(url: str, timeout_s: float) -> bytes | None:
+    """GET ``url``; the body on HTTP 200, else None (any error, including connection refused)."""
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers={"Authorization": "Bearer bench"}), timeout=timeout_s
+        ) as r:
+            return r.read() if r.status == 200 else None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def _version(argv: list[str], env: dict[str, str]) -> str | None:
+    """The last line the version command prints, or None if it fails."""
+    if not argv:
+        return None
+    try:
+        out = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = (out.stdout + out.stderr).strip().splitlines()
+    return lines[-1].strip() if lines else None
+
+
+def _signal_group(proc: subprocess.Popen, sig: int) -> None:
+    """Send ``sig`` to ``proc``'s process group (it was started in its own session)."""
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        pass
