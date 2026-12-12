@@ -1,0 +1,184 @@
+# Qwen4 serving benchmark v2: design (draft for review)
+
+Status: **draft, not approved.** No harness code is written until this design is agreed.
+Replaces the scrapped Dec 11 full rerun (`windows/full_rerun.sh`), whose data is not used.
+
+## 1. The question
+
+Which runtime configuration should serve Qwen4-35B-A3B to the home lab's agents (Hermes and OpenClaw)
+on the Mac Studio (M4 Max, 128 GB): **oMLX**, **MTPLX** or **Ollama**, each in its best-optimized form?
+
+The answer comes from speed and parallel throughput, measured separately for prefill and decode, plus an
+agent-shaped workload. Answer quality is out of scope: speculative decoding (MTP, DFlash2) is lossless in
+distribution, so within a runtime it doesn't change answers. Across runtimes the 4-bit weight builds differ,
+and we accept that as part of each runtime's package.
+
+## 2. What is compared
+
+| # | Config | Runtime | Speculation | Concurrency handling |
+|---|---|---|---|---|
+| 1 | `omlx-off` | oMLX 0.8.6rc1 | none | continuous batching |
+| 2 | `omlx-lmtp` | oMLX 0.8.6rc1 | Lightning MTP | continuous batching, speculation in the batch |
+| 3 | `omlx-dflash` | oMLX 0.8.6rc1 | DFlash2 | continuous batching, "concurrent rows" (rc1 docs) |
+| 4 | `mtplx-off` | MTPLX 3.0.0 | none (`--speculation off --no-mtp`) | `--scheduler-mode ar_batch` |
+| 5 | `mtplx-mtp` | MTPLX 3.0.0 | MTP head (`--speculation mtp`) | default scheduler (batches with speculation, probe 2026-12-11) |
+| 6 | `mtplx-dflash` | MTPLX 3.0.0 | DFlash2 (`--speculation block-drafter`) | default scheduler |
+| 7 | `ollama-mtp` | Ollama 0.40.22 | MTP head (always on) | `OLLAMA_NUM_PARALLEL=4` |
+| S | `omlx085-lmtp` | oMLX 0.8.5 | Lightning MTP | spot check of rc1 vs production's 0.8.5 |
+
+Weights:
+- oMLX: `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` @ `1818a053e7`.
+- MTPLX: `Qwen4-35B-A3B-MTPLX-Optimized-Speed`.
+- Ollama: `qwen4:35b-a3b`.
+
+Both DFlash2 configs use the identical drafter file (`RadixArk/Qwen4-35B-A3B-Dflash2`,
+`model.safetensors` sha256 `50dd263e…`), the copy already on disk in MTPLX's pack.
+
+**Left out, and why:**
+- **Ollama with speculation off.** `draft_num_predict: 0` (per request or as a Modelfile `PARAMETER`) does
+  not disable Qwen4's built-in MTP head in 0.40.22. The server applies it only to separate draft models, and
+  the MLX runner's depth controller drafts regardless. The only switch is a request that asks for logprobs
+  (or a JSON document), which parks the drafter but keeps it in step with the model and adds logprobs work.
+  That isn't a clean "off" (tested 2026-12-11).
+- **Ollama DFlash.** No Qwen4 drafter is published for Ollama yet. Its MLX runner has a DFlash2 code path, so
+  this becomes its own notebook when it's ready.
+- **MTPLX `mtp_batch`.** MTPLX refuses it for `qwen4_moe` (Qwen 3.6 packs only). It's unnecessary anyway: the
+  default scheduler already batches with speculation on.
+- **MTPLX `hyper`, `cooperative`, `mtp_cohort_experimental`.** They aren't the shipped default, and the probe
+  showed them within a few percent of the default.
+
+## 3. Tests (phases)
+
+Every config runs the same three phases, each as its own notebook.
+
+### A. Prefill
+- Cold cache, so no prefix reuse. A unique tag goes at the very start of the prompt (system prompt and first
+  tool description, as before).
+- Prompt sizes **8K, 25K, 50K and 100K tokens**, built from the real OpenClaw envelope plus public docs text.
+- `max_tokens: 1`, thinking `off`.
+- Concurrency 1, 2 and 4: N requests sent together, repeated so each cell has enough samples. 100K runs at
+  concurrency 4 only if the smoke run shows the memory is there.
+- Measures: time to first token (TTFT), and prefill tok/s per request and in total.
+
+### B. Decode
+- Short prompt (~1K tokens), fixed reply cap of 512 tokens, thinking `high` and `off`.
+- Concurrency 1, 2 and 4.
+- Measures: per-request decode tok/s, inter-token time, total tok/s across the batch, and speculation
+  acceptance.
+
+### C. Agent-shaped
+- **Both envelopes**: OpenClaw's (~25–40K tokens) and Hermes's (~46–54K tokens, tool-call history), as built
+  by `capture/make_jobs.py`.
+- 4 conversations × 3 turns = 12 requests per cell, at every concurrency. At concurrency N, N conversations
+  run at once and **each conversation sends its next turn only after the previous one finishes** (the Dec 11
+  bug was sending turn 2 before turn 1 had answered). The work is the same at every N, so total wall time
+  compares directly.
+- Warm cache: each conversation's history is primed first (unmeasured), as an agent's would be.
+- Session headers follow each agent's real behavior:
+  - OpenClaw sends `x-session-affinity`, because its production model entry sets
+    `sendSessionAffinityHeaders: true`.
+  - Hermes sends none (its `session_affinity_header` is opt-in and not set).
+  - MTPLX reads `x-session-affinity`, so OpenClaw jobs exercise its session bank and Hermes jobs don't, as in
+    production.
+- Thinking `high` and `off`. Reply cap 512 tokens.
+- Measures: per-turn TTFT, split into queue wait and prefill where the runtime reports it, decode tok/s, total
+  wall time for the 12 requests, and total tok/s.
+
+Context window: **131072 tokens on every test server**, so 100K prompts fit. Production's oMLX uses 128K.
+Ollama's `OLLAMA_CONTEXT_LENGTH` may be divided across its 4 parallel slots; the smoke run checks this.
+
+## 4. Metrics and telemetry
+
+Client side, every request: send time, the timestamp of **every streamed token**, the usage block (prompt,
+cached, completion and reasoning tokens), finish reason and errors. An error includes `finish_reason:
+"error"`, which the old harness silently counted as success. Derived: TTFT, decode tok/s, inter-token time,
+end-to-end time, plus per-second throughput curves for each request and in total.
+
+System, sampled every second during each unit:
+- `macmon`: total, CPU, GPU, Neural Engine and RAM power in watts; CPU and GPU temperatures; GPU utilization
+  and clock; per-core CPU activity; memory, swap and pressure; disk and network rates; fans.
+- The server process's resident memory and CPU share (`ps`).
+- Cache folder sizes before and after each unit.
+
+Runtime side:
+- **Ollama:** `speculative decode stats` log lines (acceptance, draft depth); `/api/ps`.
+- **oMLX:** its MTP and DFlash stats log lines; cache hits.
+- **MTPLX:** `/v1/mtplx/snapshot` polled every second (active lanes, batch size, `verify_width`, drafted and
+  accepted tokens, memory).
+
+Acceptance is defined differently by each runtime, so each one's raw numbers are stored and, where possible,
+also converted to a common measure: tokens produced per verify step.
+
+## 5. Structure: units, notebooks, queue
+
+**Unit** = one config × one phase × one cell (concurrency, thinking, size or envelope) × one repetition.
+Each unit writes its own folder under `runs/v2/<config>/<phase>/<cell>/r<n>/` with a `done` marker.
+
+```
+qwen4/bench/              shared library: servers, request engine, telemetry, units, done markers
+qwen4/notebooks/
+  omlx-lmtp/   prefill.ipynb  decode.ipynb  agent.ipynb
+  mtplx-dflash/ ...
+  ...                      one folder per config; a new config = copy a folder, edit its config cell
+  analysis.ipynb           reads every summary and compares whatever exists
+qwen4/bench/queue.txt     the notebooks to run, in order
+```
+
+- **Headless runner:** `bench/run_queue.py` runs the queue's notebooks one by one with
+  `jupyter nbconvert --execute`, one test server at a time on :8003 (Ollama on its own port).
+- **Stop:** `touch runs/v2/STOP` makes it exit after the current unit. Killing it loses only the unfinished
+  unit.
+- **Resume:** run it again; finished units are skipped. The queue file can be edited between notebooks.
+- **Progress:** `runs/v2/status.json`, shown live in a terminal tab and by a notebook cell. It gives the
+  current notebook and unit, units done out of the total, the elapsed time and an estimate of the time left.
+- **Order:** repetition 1 of every config, then repetition 2, then repetition 3, so stopping early still
+  leaves a full comparison. Within a repetition, configs are grouped so each server starts once.
+- **Repetitions: 3** (proposal). The spot check `omlx085-lmtp` runs phases B and C once, against rc1's
+  `omlx-lmtp`.
+
+## 6. Production during a window
+
+- `ops/ops.sh down` and `up` as before: OpenClaw gateway suspended, Hermes gateway stopped, production oMLX
+  (:8002) stopped, and a watchdog that restores production at a deadline.
+- Added: stop the **Ollama.app** server (port 11434, starts at login) during the window. Otherwise it could
+  load a model mid-run.
+- `ops/ops.sh hold` keeps production down between back-to-back notebooks.
+- Known: the Hermes gateway may get relaunched about 1 s after a stop by its desktop app. That's harmless,
+  since it only targets :8002.
+
+## 7. Data policy
+
+- **Committed:** notebooks, with graphs and summary tables in their outputs, and per-unit summary data
+  (metrics and telemetry as CSV or JSON, no text).
+- **Never committed:** `runs/` raw request logs, reply or reasoning text, and `private/` (real prompts). The
+  library never prints reply text, so notebook outputs can't leak it, and a pre-commit check fails if a
+  committed file contains a text field.
+
+## 8. Before the full run
+
+1. Review this doc together, then review the code in pieces: request engine, telemetry, runner, notebooks.
+2. **Smoke run** (~30 min): one small unit per config and phase, with production running. It checks the
+   pieces work, that 100K fits at concurrency 4, Ollama's per-slot context, and the time per unit. We look at
+   the numbers together.
+3. Full run in a window you choose.
+
+## 9. Time estimate (rough, to be replaced by the smoke run's numbers)
+
+| Per config, per repetition | Estimate |
+|---|---|
+| Prefill: 4 sizes × 3 concurrency (~2M prompt tokens cold) | ~20–25 min |
+| Decode: 3 concurrency × 2 thinking | ~3 min |
+| Agent: 2 envelopes × 3 concurrency × 2 thinking (12 cells) | ~25–35 min |
+| Server start and stop | ~3 min |
+| **Total** | **~50–65 min** |
+
+7 configs × 3 repetitions ≈ **18–23 h**, plus ~1 h for the 0.8.5 spot check. MTPLX's long-context
+concurrency could push this up: on Dec 11 its 4-at-once cells with real prompts were 3–7× slower than
+oMLX's. Each repetition stands alone, so the run can be split across nights.
+
+## 10. Open questions
+
+- Repetitions: 3?
+- Reply cap: 512 tokens, as before? With thinking `high`, most of it is reasoning.
+- Sampling: each runtime's family defaults (temperature 1.0, top_p 0.95, top_k 20 for Qwen4), or one fixed
+  set for all?
