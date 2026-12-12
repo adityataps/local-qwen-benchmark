@@ -377,6 +377,60 @@ class SpecStatsTest(unittest.TestCase):
         self.assertEqual((st["requests"], st["tokens_per_step"], st["accept_rate"]), (0, None, None))
 
 
+class SummaryTest(unittest.TestCase):
+    def test_machine(self):
+        """Means, peaks and energy over the window only; error rows and unread temperatures are skipped."""
+        rows = [
+            {"t": 0, "sys_power": 999.0},  # before the window
+            {
+                "t": 10,
+                "sys_power": 60.0,
+                "all_power": 40.0,
+                "gpu_power": 30.0,
+                "gpu_temp_c": None,
+                "cpu_temp_c": 50.0,
+                "fan_rpm": [1000, 1200],
+                "gpu_active_ratio": 0.9,
+            },
+            {"t": 11, "error": "macmon exited"},
+            {
+                "t": 12,
+                "sys_power": 80.0,
+                "all_power": 60.0,
+                "gpu_power": 50.0,
+                "gpu_temp_c": 70.0,
+                "cpu_temp_c": 55.0,
+                "fan_rpm": [1500, 1400],
+                "gpu_active_ratio": 1.0,
+            },
+        ]
+        m = telemetry.summarize_machine(rows, 10, 14)
+        self.assertEqual(m["samples"], 2)
+        self.assertEqual((m["sys_w_mean"], m["sys_w_max"], m["sys_energy_j"]), (70.0, 80.0, 280.0))
+        self.assertEqual((m["gpu_temp_c_max"], m["cpu_temp_c_max"], m["fan_rpm_max"]), (70.0, 55.0, 1500))
+        self.assertAlmostEqual(m["gpu_active_mean"], 0.95)
+        self.assertIsNone(m["ram_w_mean"])
+
+    def test_process(self):
+        """Peak footprint and CPU per name; a name that was never running gets None."""
+        rows = [
+            {"t": 1, "server": {"pids": 2, "footprint_bytes": 10, "cpu_cores": None}, "dash": {"pids": 0}},
+            {"t": 2, "server": {"pids": 2, "footprint_bytes": 30, "cpu_cores": 1.0}, "dash": {"pids": 0}},
+            {"t": 3, "server": {"pids": 2, "footprint_bytes": 20, "cpu_cores": 3.0}, "dash": {"pids": 0}},
+        ]
+        p = telemetry.summarize_process(rows, 0, 10)
+        self.assertEqual(p["server"], {"footprint_bytes_max": 30, "cpu_cores_mean": 2.0, "cpu_cores_max": 3.0})
+        self.assertEqual(p["dash"], {"footprint_bytes_max": None, "cpu_cores_mean": None, "cpu_cores_max": None})
+
+    def test_read_jsonl_skips_a_cut_line(self):
+        """A last line cut short by a crash is skipped; a missing file is empty."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.jsonl"
+            path.write_text('{"t": 1}\n{"t": 2}\n{"t": 3, "sys_po')
+            self.assertEqual(telemetry.read_jsonl(path), [{"t": 1}, {"t": 2}])
+            self.assertEqual(telemetry.read_jsonl(Path(d) / "missing.jsonl"), [])
+
+
 class DiskTest(unittest.TestCase):
     def test_dir_bytes(self):
         """Allocated size of a folder tree; None for a folder that doesn't exist."""

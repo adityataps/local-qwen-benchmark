@@ -19,6 +19,11 @@ server log for oMLX and Ollama, and from the status poller's finished-request re
 summed per cell, not per request, because oMLX's and Ollama's log lines can't be matched to the requests
 the client sent. That's sound because a cell is the only thing running on the test server.
 
+Summaries
+---------
+``summarize_machine`` and ``summarize_process`` reduce a cell's macmon and process rows to a few numbers
+(averages, peaks, energy) for the notebooks and the dashboard. The rows themselves are kept too.
+
 Telemetry must never stop a run: a sample that fails is written as a row with an ``error`` key, and
 sampling carries on.
 
@@ -700,6 +705,89 @@ def _log_lines(path: str | Path | None, offset: int):
         f.seek(offset)
         for raw in f:
             yield raw.decode("utf-8", "replace")
+
+
+# ---------------------------------------------------------------- summaries
+
+
+def read_jsonl(path: str | Path) -> list[dict]:
+    """All rows of a JSON Lines file, skipping a last line cut short by a crash. [] if there's no file."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text().splitlines():
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            pass
+    return rows
+
+
+def summarize_machine(rows: list[dict], t0: float, t1: float) -> dict:
+    """Summarize macmon rows (``MacmonSampler``) whose time is in ``[t0, t1]``.
+
+    Returns:
+        samples: Rows used. Error rows are skipped.
+        <x>_w_mean, <x>_w_max: Mean and peak power in watts, for ``sys`` (whole machine), ``chip``, ``gpu``,
+            ``cpu`` and ``ram``.
+        sys_energy_j, chip_energy_j: Energy in joules: mean power times the window's length. Divide by the
+            cell's tokens for joules per token.
+        cpu_temp_c_max, gpu_temp_c_max: Peak temperatures, or None if never read.
+        gpu_active_mean: Mean GPU activity, 0-1.
+        ram_used_bytes_max, swap_used_bytes_max, memory_pressure_pct_max: Peaks.
+        fan_rpm_max: The fastest fan's peak speed.
+    """
+    rs = [r for r in rows if "error" not in r and t0 <= r.get("t", 0) <= t1]
+    out: dict = {"samples": len(rs)}
+    for name, key in (
+        ("sys", "sys_power"),
+        ("chip", "all_power"),
+        ("gpu", "gpu_power"),
+        ("cpu", "cpu_power"),
+        ("ram", "ram_power"),
+    ):
+        vals = _vals(rs, key)
+        out[f"{name}_w_mean"] = sum(vals) / len(vals) if vals else None
+        out[f"{name}_w_max"] = max(vals) if vals else None
+    for name in ("sys", "chip"):
+        mean = out[f"{name}_w_mean"]
+        out[f"{name}_energy_j"] = mean * (t1 - t0) if mean is not None else None
+    for key in ("cpu_temp_c", "gpu_temp_c", "ram_used_bytes", "swap_used_bytes", "memory_pressure_pct"):
+        vals = _vals(rs, key)
+        out[f"{key}_max"] = max(vals) if vals else None
+    gpu = _vals(rs, "gpu_active_ratio")
+    out["gpu_active_mean"] = sum(gpu) / len(gpu) if gpu else None
+    fans = [max(r["fan_rpm"]) for r in rs if r.get("fan_rpm")]
+    out["fan_rpm_max"] = max(fans) if fans else None
+    return out
+
+
+def summarize_process(rows: list[dict], t0: float, t1: float) -> dict:
+    """Summarize process rows (``ProcessSampler``) whose time is in ``[t0, t1]``, per name.
+
+    Returns:
+        ``{name: {"footprint_bytes_max": ..., "cpu_cores_mean": ..., "cpu_cores_max": ...}}``. Values are
+        None for a name that was never running.
+    """
+    rs = [r for r in rows if "error" not in r and t0 <= r.get("t", 0) <= t1]
+    names = sorted({k for r in rs for k in r if k != "t"})
+    out = {}
+    for name in names:
+        entries = [r[name] for r in rs if isinstance(r.get(name), dict)]
+        fp = _vals(entries, "footprint_bytes")
+        cpu = _vals(entries, "cpu_cores")
+        out[name] = {
+            "footprint_bytes_max": max(fp) if fp else None,
+            "cpu_cores_mean": sum(cpu) / len(cpu) if cpu else None,
+            "cpu_cores_max": max(cpu) if cpu else None,
+        }
+    return out
+
+
+def _vals(rows: list[dict], key: str) -> list[float]:
+    """The non-None values of ``key`` across rows."""
+    return [r[key] for r in rows if r.get(key) is not None]
 
 
 # ---------------------------------------------------------------- disk
