@@ -1,9 +1,16 @@
 // The dashboard page: run status, live machine readings, the queue, and results by phase and cell.
 // Read-only. Polls /api/status every 3 s, /api/queue every 10 s and /api/results every 30 s.
+//
+// URL parameters set the starting view, for links and screenshots:
+//   only=status|results          show just the run sections (status, live, queue) or just the results
+//   phase=, cell=, metric=       the results view's starting picks (metric by key, see metrics.js)
+//   smoke=1|0                    start with or without the smoke run's results
 import { useMemo, useState } from "react";
 import { usePoll } from "./api.js";
 import { BarChart, LineChart } from "./charts.jsx";
 import { CONFIG_ORDER, PHASES, cellOrder, duration, fmt, median, metricsFor, num } from "./metrics.js";
+
+const PARAMS = new URLSearchParams(window.location.search);
 
 export default function App() {
   const status = usePoll("/api/status", 3000);
@@ -18,10 +25,14 @@ export default function App() {
       </header>
       {offline ? null : (
         <>
-          <Status s={status.data} />
-          <Live live={status.data?.live} />
-          <Queue q={queue.data} />
-          <Results summaries={results.data?.summaries || []} />
+          {PARAMS.get("only") !== "results" && (
+            <>
+              <Status s={status.data} q={queue.data} />
+              <Live live={status.data?.live} />
+              <Queue q={queue.data} />
+            </>
+          )}
+          {PARAMS.get("only") !== "status" && <Results summaries={results.data?.summaries || []} />}
         </>
       )}
     </main>
@@ -35,8 +46,15 @@ const STATE = {
   failed: ["critical", "✕", "Failed"],
 };
 
-function Status({ s }) {
-  if (!s) return <section className="card">Loading…</section>;
+function Status({ s: raw, q }) {
+  if (!raw) return <section className="card">Loading…</section>;
+  // The runner writes its totals only when a notebook run starts, so fill in the live values here:
+  // units done and time left from the queue's per-line counts and estimates, elapsed from the clock.
+  const live = raw.state === "running";
+  const s = { ...raw };
+  if (q?.lines) s.units_done = q.lines.reduce((a, l) => a + l.units_done, 0);
+  if (live && raw.queue_started) s.elapsed_s = raw.now - raw.queue_started;
+  if (live && q?.lines) s.left_s = q.lines.filter((l) => l.state !== "done").reduce((a, l) => a + l.estimate_s, 0);
   const [tone, icon, label] = s.stale ? ["serious", "!", "No updates: is the runner alive?"] : STATE[s.state] || ["warning", "?", s.state || "Not started"];
   const pct = s.units_total ? (100 * s.units_done) / s.units_total : 0;
   const unitPct = s.unit_expected ? (100 * (s.unit_requests || 0)) / s.unit_expected : 0;
@@ -200,15 +218,15 @@ function Queue({ q }) {
 
 function Results({ summaries }) {
   const hasFull = summaries.some((s) => s.unit.rep > 0);
-  const [smoke, setSmoke] = useState(null);
+  const [smoke, setSmoke] = useState(PARAMS.has("smoke") ? PARAMS.get("smoke") === "1" : null);
   const showSmoke = smoke ?? !hasFull;
   const pool = summaries.filter((s) => (showSmoke ? s.unit.rep === 0 : s.unit.rep > 0));
-  const [phase, setPhase] = useState("decode");
+  const [phase, setPhase] = useState(PHASES.includes(PARAMS.get("phase")) ? PARAMS.get("phase") : "decode");
   const metrics = metricsFor(phase);
-  const [metricKey, setMetricKey] = useState(null);
+  const [metricKey, setMetricKey] = useState(PARAMS.get("metric"));
   const metric = metrics.find((m) => m.key === metricKey) || metrics[0];
   const cells = useMemo(() => [...new Set(pool.filter((s) => s.unit.phase === phase).map((s) => s.unit.cell))].sort(cellOrder), [pool, phase]);
-  const [cellPick, setCell] = useState(null);
+  const [cellPick, setCell] = useState(PARAMS.get("cell"));
   const cell = cells.includes(cellPick) ? cellPick : cells[0];
 
   const byConfig = (c, m) => {
