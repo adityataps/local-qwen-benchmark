@@ -3,11 +3,13 @@
 python3 -m unittest discover -s bench/tests      (from qwen4/)
 """
 
+import http.server
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -164,6 +166,113 @@ class ProcessTest(unittest.TestCase):
         self.assertIsNone(first["me"]["cpu_cores"])
         self.assertGreaterEqual(second["me"]["cpu_cores"], 0.0)
         self.assertEqual(first["gone"], {"pids": 0})
+
+
+SECRET = "the user asked about their bank password"
+MTPLX_SNAPSHOT = {
+    "active_requests": 2,
+    "memory_pressure_level": 1,
+    "profile": {"summary": "Sustained Mode plus verify kernels"},
+    "in_flight": [{"request_id": "chatcmpl-a", "prompt_preview": SECRET}],
+    "mem": {"ok": True, "phys_footprint_bytes": 31_923_934_832, "note": "x"},
+    "scheduler": {
+        "mode": "serial",
+        "v3_scheduler": {
+            "waiting": 0,
+            "active": 2,
+            "stats": {"mean_batch_size": 3.98, "aggregate_decode_tok_s": 138.2, "batch_histogram": {"4": 9}},
+            "active_slots": [
+                {"request_id": "chatcmpl-a", "phase": "decoding", "verify_width": 3, "tokens_generated": 292}
+            ],
+        },
+    },
+    "recent": [
+        {
+            "request_id": "chatcmpl-b",
+            "completed_at_s": 100.0,
+            "completion_tokens": 300,
+            "verify_calls": 172,
+            "accepted_drafts": 128,
+            "accepted_by_depth": [90, 38],
+            "finish_reason": "length",
+            "request_last_user_preview": SECRET,
+        }
+    ],
+}
+
+
+class Status(http.server.BaseHTTPRequestHandler):
+    """Serves MTPLX_SNAPSHOT at /v1/mtplx/snapshot and 500 elsewhere."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path != "/v1/mtplx/snapshot":
+            self.send_response(500)
+            self.end_headers()
+            return
+        body = json.dumps(MTPLX_SNAPSHOT).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class StatusTest(unittest.TestCase):
+    def test_mtplx_fields_and_no_text(self):
+        """The kept numbers come through, each finished request once, and no prompt text at all."""
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Status)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                path = Path(d) / "status.jsonl"
+                base = f"http://127.0.0.1:{srv.server_address[1]}"
+                with telemetry.StatusPoller(path, base + "/v1/mtplx/snapshot", telemetry.MtplxFields(), 0.05):
+                    time.sleep(0.2)
+                text = path.read_text()
+                rows = read_rows(path)
+                with telemetry.StatusPoller(path, base + "/other", telemetry.omlx_fields, 0.05):
+                    time.sleep(0.07)
+                bad = read_rows(path)[len(rows)]
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertNotIn(SECRET, text)
+        self.assertNotIn("Sustained", text)
+        r = rows[0]
+        self.assertEqual(r["scheduler"]["stats"], {"mean_batch_size": 3.98, "aggregate_decode_tok_s": 138.2})
+        self.assertEqual(r["scheduler"]["mode"], "serial")
+        self.assertEqual(r["slots"][0]["verify_width"], 3)
+        self.assertEqual(r["mem"], {"ok": True, "phys_footprint_bytes": 31_923_934_832})
+        self.assertEqual(r["finished"][0]["accepted_by_depth"], [90, 38])
+        self.assertEqual(r["finished"][0]["verify_calls"], 172)
+        self.assertTrue(all(row["finished"] == [] for row in rows[1:]))  # reported once
+        self.assertIn("HTTP Error 500", bad["error"])
+
+    def test_omlx_and_ollama_fields(self):
+        """oMLX keeps only numbers; Ollama keeps each model's name, sizes and context length."""
+        self.assertEqual(
+            telemetry.omlx_fields(
+                {"status": "ok", "active_requests": 3, "loaded_models": ["m"], "uptime_seconds": 5.0}
+            ),
+            {"active_requests": 3, "uptime_seconds": 5.0},
+        )
+        ps = {"models": [{"name": "qwen4:35b-a3b", "size": 9, "size_vram": 8, "context_length": 131072, "digest": "x"}]}
+        self.assertEqual(
+            telemetry.ollama_fields(ps),
+            {"models": [{"name": "qwen4:35b-a3b", "size": 9, "size_vram": 8, "context_length": 131072}]},
+        )
+
+    def test_for_runtime(self):
+        """Each runtime gets its own endpoint, and Ollama a slower interval."""
+        p = telemetry.StatusPoller.for_runtime("ollama", "http://h:1/", "x.jsonl")
+        self.assertEqual((p.url, p.interval_s), ("http://h:1/api/ps", 5.0))
+        self.assertTrue(
+            telemetry.StatusPoller.for_runtime("mtplx", "http://h:1", "x").url.endswith("/v1/mtplx/snapshot")
+        )
+        with self.assertRaises(ValueError):
+            telemetry.StatusPoller.for_runtime("vllm", "http://h:1", "x")
 
 
 class DiskTest(unittest.TestCase):

@@ -9,6 +9,8 @@ Samplers
     MacmonSampler   The whole machine, from macmon: power, temperatures, GPU and CPU activity, memory,
                     disk, network and fans.
     ProcessSampler  Memory footprint and CPU use of named process trees, such as the test server.
+    StatusPoller    The runtime's own status endpoint: requests running and waiting, batch size, memory,
+                    and for MTPLX, per-request speculation counts.
 
 Telemetry must never stop a run: a sample that fails is written as a row with an ``error`` key, and
 sampling carries on.
@@ -33,6 +35,8 @@ import re
 import subprocess
 import threading
 import time
+import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -342,6 +346,188 @@ def _parse_footprint(text: str) -> dict[int, int]:
     """Read ``{pid: bytes}`` from ``footprint -f bytes`` output: one header line per process, such as
     ``Python [7991]: 64-bit    Footprint: 23236143160 B (16384 bytes per page)``."""
     return {int(m.group(1)): int(m.group(2)) for m in _FOOTPRINT_RE.finditer(text)}
+
+
+# ---------------------------------------------------------------- runtime status endpoints
+
+
+class StatusPoller(Sampler):
+    """Poll a runtime's status endpoint and keep a fixed set of its numbers.
+
+    Use ``StatusPoller.for_runtime`` to get the right endpoint and fields for a runtime:
+
+        mtplx   ``/v1/mtplx/snapshot`` every second, through ``mtplx_fields``.
+        omlx    ``/api/status`` every second, through ``omlx_fields``.
+        ollama  ``/api/ps`` every 5 seconds, through ``ollama_fields``.
+
+    A failed poll is written as an error row, like any other failed sample.
+
+    Args:
+        path: The JSON Lines file to append rows to.
+        url: The full URL to GET.
+        extract: Turns the parsed JSON into the row's fields. It must keep only numbers and short fixed
+            labels, never text from requests.
+        interval_s: Seconds between polls.
+        timeout_s: How long one poll may take.
+    """
+
+    def __init__(
+        self,
+        path: str | Path,
+        url: str,
+        extract: Callable[[dict], dict],
+        interval_s: float = 1.0,
+        timeout_s: float = 5.0,
+    ):
+        super().__init__(path, interval_s)
+        self.url = url
+        self.extract = extract
+        self.timeout_s = timeout_s
+
+    @classmethod
+    def for_runtime(cls, kind: str, base_url: str, path: str | Path) -> StatusPoller:
+        """The poller for a runtime kind (``"omlx"``, ``"mtplx"`` or ``"ollama"``) at ``base_url``."""
+        base = base_url.rstrip("/")
+        if kind == "mtplx":
+            return cls(path, base + "/v1/mtplx/snapshot", MtplxFields())
+        if kind == "omlx":
+            return cls(path, base + "/api/status", omlx_fields)
+        if kind == "ollama":
+            return cls(path, base + "/api/ps", ollama_fields, interval_s=5.0)
+        raise ValueError(kind)
+
+    def sample(self) -> dict:
+        req = urllib.request.Request(self.url, headers={"Authorization": "Bearer bench"})
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            return self.extract(json.loads(resp.read()))
+
+
+class MtplxFields:
+    """Extract the kept numbers from MTPLX's ``/v1/mtplx/snapshot``.
+
+    The snapshot is large (tens of KB) and holds prompt previews, so only these parts are kept:
+
+        active_requests, memory_pressure_level, system_available_bytes
+        mem          MTPLX's memory accounting: weights, caches, session bank, footprint (bytes).
+        scheduler    The mode, and the batching scheduler's queue counts and running totals, including
+                     ``mean_batch_size`` and ``aggregate_decode_tok_s``.
+        slots        One entry per active request: its phase (``prefill`` or ``decoding``), verify width,
+                     and tokens done.
+        finished     Requests that finished since the last poll, from the snapshot's ``recent`` list, each
+                     reduced to ``MTPLX_REQUEST_KEYS``: token counts, verify steps, accepted and rejected
+                     drafts, speeds and energy. A request appears once, in the first poll that saw it.
+
+    It's a class rather than a function because it remembers which requests it has already reported.
+    """
+
+    def __init__(self):
+        self._seen: set[str] = set()
+
+    def __call__(self, snap: dict) -> dict:
+        v3 = (snap.get("scheduler") or {}).get("v3_scheduler") or {}
+        finished = []
+        for rec in snap.get("recent") or []:
+            rid = rec.get("request_id")
+            if rid and rid not in self._seen:
+                self._seen.add(rid)
+                finished.append({k: _safe(rec.get(k)) for k in MTPLX_REQUEST_KEYS})
+        return {
+            "active_requests": snap.get("active_requests"),
+            "memory_pressure_level": snap.get("memory_pressure_level"),
+            "system_available_bytes": snap.get("system_available_bytes"),
+            "mem": _numbers(snap.get("mem")),
+            "scheduler": {
+                "mode": _label((snap.get("scheduler") or {}).get("mode")),
+                **{k: v3.get(k) for k in _MTPLX_QUEUE_KEYS},
+                "stats": _numbers(v3.get("stats")),
+            },
+            "slots": [
+                {
+                    "phase": _label(sl.get("phase")),
+                    "verify_width": sl.get("verify_width"),
+                    "prompt_len": sl.get("prompt_len"),
+                    "prompt_tokens_done": sl.get("prompt_tokens_done"),
+                    "tokens_generated": sl.get("tokens_generated"),
+                }
+                for sl in v3.get("active_slots") or []
+            ],
+            "finished": finished,
+        }
+
+
+_MTPLX_QUEUE_KEYS = ("waiting", "prefix_waiting", "active", "prefill", "decode_ready", "reserved_bytes")
+
+MTPLX_REQUEST_KEYS = (
+    "request_id",
+    "completed_at_s",
+    "finish_reason",
+    "cache_source",
+    "prompt_tokens",
+    "cached_tokens",
+    "new_prefill_tokens",
+    "completion_tokens",
+    "verify_calls",
+    "accepted_drafts",
+    "rejected_drafts",
+    "drafted_tokens",
+    "bonus_tokens",
+    "correction_tokens",
+    "accepted_by_depth",
+    "drafted_by_depth",
+    "mtp_depth",
+    "prefill_tok_s",
+    "decode_tok_s",
+    "prompt_eval_time_s",
+    "decode_elapsed_s",
+    "request_elapsed_s",
+    "energy_joules",
+    "gpu_power_w",
+    "gpu_temp_avg_c",
+)
+"""The fields kept from each of MTPLX's finished-request records. ``request_id`` is MTPLX's own random
+id (``chatcmpl-...``), the same one its stream sends back."""
+
+
+def omlx_fields(status: dict) -> dict:
+    """Keep the numbers from oMLX's ``/api/status``: active and waiting requests, model memory, uptime and
+    its token counters. Every value that isn't a number is dropped."""
+    return _numbers(status)
+
+
+def ollama_fields(ps: dict) -> dict:
+    """Keep, for each loaded model in Ollama's ``/api/ps``, its name, total size, size in GPU memory and
+    context length."""
+    return {
+        "models": [
+            {
+                "name": _label(m.get("name")),
+                "size": m.get("size"),
+                "size_vram": m.get("size_vram"),
+                "context_length": m.get("context_length"),
+            }
+            for m in ps.get("models") or []
+        ]
+    }
+
+
+def _numbers(d: dict | None) -> dict:
+    """The entries of ``d`` whose values are numbers, booleans or None. Nested values are dropped."""
+    return {k: v for k, v in (d or {}).items() if v is None or isinstance(v, (int, float))}
+
+
+def _safe(v):
+    """A value as it may be stored: numbers and None as they are, lists of numbers as they are, short
+    labels (finish reasons, cache sources, ids) as they are, and anything else dropped (None)."""
+    if v is None or isinstance(v, (int, float)):
+        return v
+    if isinstance(v, list) and all(x is None or isinstance(x, (int, float)) for x in v):
+        return v
+    return _label(v)
+
+
+def _label(v):
+    """A short label (at most 64 characters, no spaces), or None for anything else."""
+    return v if isinstance(v, str) and len(v) <= 64 and " " not in v else None
 
 
 # ---------------------------------------------------------------- disk
