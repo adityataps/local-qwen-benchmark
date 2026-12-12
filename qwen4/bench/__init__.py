@@ -56,5 +56,5 @@ Tests
 -----
 Run from the ``qwen4/`` folder. They use fake servers and made-up inputs, never ``private/``::
 
-    python3 -m unittest discover -s bench/tests
+    uv run python -m unittest discover -s bench/tests
 """

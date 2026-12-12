@@ -10,9 +10,15 @@ Benchmarks of local Qwen serving on a 128 GiB M4 Max Mac Studio, for the home la
 
 Each folder is self-contained, with its own README, code, results and notes. Raw runs, captured agent prompts and replies stay out of Git (see `.gitignore`).
 
-Python is linted and formatted with [Ruff](https://docs.astral.sh/ruff/) (config in `ruff.toml`; the archived Qwen3.8 study is excluded). From the repo root:
+The Python environment is managed with [uv](https://docs.astral.sh/uv/) (`pyproject.toml`, `uv.lock`, Python 3.13). Set it up once from the repo root:
 
 ```bash
-uvx ruff check .
-uvx ruff format .
+uv sync
+```
+
+Python is linted and formatted with [Ruff](https://docs.astral.sh/ruff/) (config in `ruff.toml`; the archived Qwen3.8 study is excluded):
+
+```bash
+uv run ruff check .
+uv run ruff format .
 ```

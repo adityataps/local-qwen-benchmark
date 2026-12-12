@@ -34,14 +34,17 @@ Still to come: server control, the unit runner and queue, the notebooks, and a s
 ## Running
 
 ```sh
+# Once, from anywhere in the repo: the Python 3.13 environment
+uv sync
+
 # Unit tests
-python3 -m unittest discover -s bench/tests
+uv run python -m unittest discover -s bench/tests
 
 # Build the prefill and decode prompts once (needs the omlx-085 environment, which has the Qwen4 tokenizer)
 ~/.local/share/llm-serving-trial/omlx-085/venv/bin/python -I bench/build_inputs.py
 ```
 
-Lint and format with Ruff from the repository root: `uvx ruff check .` and `uvx ruff format .`.
+Lint and format with Ruff from the repository root: `uv run ruff check .` and `uv run ruff format .`.
 
 ## Privacy
 
