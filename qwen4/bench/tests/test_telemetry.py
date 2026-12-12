@@ -308,18 +308,14 @@ class SpecStatsTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_omlx(self):
-        """Lightning MTP and DFlash counts, skipped-routing reasons and parking, only inside the window."""
+        """MTP lines (Lightning MTP or DFlash), batch events and stray vlm_mtp lines, only inside the window."""
         log = self.dir / "server.log"
         log.write_text(OMLX_LOG)
         st = telemetry.spec_stats("omlx", local("2026-12-11 09:44:35"), local("2026-12-11 09:44:44"), log=log)
-        self.assertEqual(st["lmtp"]["requests"], 2)
-        self.assertEqual((st["lmtp"]["tokens"], st["lmtp"]["steps"], st["lmtp"]["tokens_per_step"]), (13, 6, 13 / 6))
-        self.assertAlmostEqual(st["lmtp"]["accept_rate"], 3 / 9)
-        self.assertEqual(
-            (st["dflash"]["tokens"], st["dflash"]["steps"], st["dflash"]["tokens_per_step"]), (30, 10, 3.0)
-        )
-        self.assertEqual(st["dflash_skipped"], {"busy": 1, "contention": 1})
-        self.assertEqual((st["lmtp_parked"], st["lmtp_activated"]), (1, 0))
+        o = st["omlx"]
+        self.assertEqual((o["requests"], o["tokens"], o["steps"], o["tokens_per_step"]), (2, 13, 6, 13 / 6))
+        self.assertAlmostEqual(o["accept_rate"], 3 / 9)
+        self.assertEqual((st["batch_parked"], st["batch_activated"], st["vlm_mtp_lines"]), (1, 0, 3))
 
     def test_log_offset(self):
         """Reading from an offset skips everything before it."""
@@ -327,7 +323,7 @@ class SpecStatsTest(unittest.TestCase):
         log.write_text(OMLX_LOG)
         offset = OMLX_LOG.index("2026-12-11 09:44:40")
         st = telemetry.spec_stats("omlx", 0, 2e9, log=log, log_offset=offset)
-        self.assertEqual(st["lmtp"]["requests"], 2)  # MTP[1] and MTP[9]; MTP[0] is before the offset
+        self.assertEqual(st["omlx"]["requests"], 2)  # MTP[1] and MTP[9]; MTP[0] is before the offset
 
     def test_ollama(self):
         """tokens = iterations + accepted; the line after the window is left out."""

@@ -576,12 +576,8 @@ def spec_stats(kind: str, t0: float, t1: float, log: str | Path | None = None, l
         status: The status poller's rows (MTPLX), as read from its JSON Lines file.
 
     Returns:
-        oMLX: ``{"lmtp": ..., "dflash": ..., "dflash_skipped": {reason: count}, "lmtp_parked": n,
-        "lmtp_activated": n}``. ``lmtp`` is Lightning MTP; ``dflash`` is the DFlash path, which oMLX calls
-        vlm_mtp; ``dflash_skipped`` counts requests that oMLX sent to the normal batch path instead, by
-        reason (``busy``: another request held the drafter; ``contention``: other requests were running or
-        waiting; ``processors``: the request needed a logits processor DFlash can't apply).
-        MTPLX: ``{"mtplx": ...}``. Ollama: ``{"ollama": ...}``.
+        oMLX: ``{"omlx": ..., "batch_parked": n, "batch_activated": n, "vlm_mtp_lines": n}``. See
+        ``_omlx_spec``. MTPLX: ``{"mtplx": ...}``. Ollama: ``{"ollama": ...}``.
     """
     if kind == "omlx":
         return _omlx_spec(_log_lines(log, log_offset), t0, t1 + LOG_SLACK_S)
@@ -596,45 +592,46 @@ LOG_SLACK_S = 2.0
 """Seconds added to the end of a cell's window when matching log lines and finished-request records."""
 
 _OMLX_TIME = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) ")
-_OMLX_LMTP = re.compile(r"MTP\[\d+\] finish=\S+ tokens=(\d+) cycles=(\d+) .*?accept=(\d+)/(\d+)")
-_OMLX_DFLASH = re.compile(r"vlm_mtp stats: request=\S+ finish=\S+ rounds=(\d+) accepted=(\d+)/(\d+) .*?emitted=(\d+)")
-_OMLX_SKIP = re.compile(r"vlm_mtp routing skipped for \S+: (.*)")
+_OMLX_MTP = re.compile(r"MTP\[\d+\] finish=\S+ tokens=(\d+) cycles=(\d+) .*?accept=(\d+)/(\d+)")
 _OLLAMA_TIME = re.compile(r"^time=(\S+) ")
 _OLLAMA_SPEC = re.compile(r'msg="speculative decode stats" iterations=(\d+) drafted=(\d+) accepted=(\d+)')
 
 
 def _omlx_spec(lines, t0, t1) -> dict:
-    """oMLX's per-request lines. Lightning MTP: ``MTP[uid] finish=... tokens=N cycles=C ... accept=A/D``.
-    DFlash: ``vlm_mtp stats: ... rounds=R accepted=A/D ... emitted=N``. Times are local, without a zone."""
-    lmtp, dflash = _spec(), _spec()
-    out = {"dflash_skipped": {}, "lmtp_parked": 0, "lmtp_activated": 0}
+    """oMLX's per-request ``MTP[uid] finish=... tokens=N cycles=C ... accept=A/D`` lines, plus batch events.
+
+    Every speculative config writes these lines. Lightning MTP drafts with the model's MTP head; DFlash
+    (``omlx-dflash``) swaps in the DFlash2 block drafter as the draft source on the same batched verify path
+    (``omlx/speculative/dflash``, 0.8.6rc1), so both batch, and both are counted under ``omlx``. With
+    speculation off there are no such lines.
+
+    Batch events (multi-row speculation, counted in the window):
+        batch_activated  Speculation was turned on for a batch of several requests.
+        batch_parked     oMLX's cost controller measured speculation as slower than plain decoding for a
+                         batch and switched that batch to plain decoding for a cooldown. Many parks mean
+                         speculation helped little at that concurrency.
+        vlm_mtp_lines    Lines from oMLX's separate ``vlm_mtp`` path, a single-request assistant drafter
+                         for Gemma 4 that Qwen4 doesn't use. Should stay 0; anything else means a config
+                         isn't what we think it is.
+
+    Times are local, without a zone.
+    """
+    st = _spec()
+    out = {"batch_parked": 0, "batch_activated": 0, "vlm_mtp_lines": 0}
     for line in lines:
         m = _OMLX_TIME.match(line)
         if not m or not t0 <= datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f").timestamp() <= t1:
             continue
-        if m := _OMLX_LMTP.search(line):
+        if m := _OMLX_MTP.search(line):
             tokens, cycles, acc, drafted = map(int, m.groups())
-            _add_spec(lmtp, tokens, cycles, acc, drafted)
-        elif m := _OMLX_DFLASH.search(line):
-            rounds, acc, drafted, emitted = map(int, m.groups())
-            _add_spec(dflash, emitted, rounds, acc, drafted)
-        elif m := _OMLX_SKIP.search(line):
-            reason = m.group(1)
-            key = (
-                "busy"
-                if "busy" in reason
-                else "contention"
-                if "contention" in reason
-                else "processors"
-                if "processor" in reason
-                else "other"
-            )
-            out["dflash_skipped"][key] = out["dflash_skipped"].get(key, 0) + 1
+            _add_spec(st, tokens, cycles, acc, drafted)
         elif "Lightning MTP batch parked" in line:
-            out["lmtp_parked"] += 1
+            out["batch_parked"] += 1
         elif "Lightning MTP batch activated" in line:
-            out["lmtp_activated"] += 1
-    return {"lmtp": _finish_spec(lmtp), "dflash": _finish_spec(dflash), **out}
+            out["batch_activated"] += 1
+        elif "vlm_mtp" in line:
+            out["vlm_mtp_lines"] += 1
+    return {"omlx": _finish_spec(st), **out}
 
 
 def _ollama_spec(lines, t0, t1) -> dict:
@@ -656,7 +653,7 @@ def _mtplx_spec(status_rows, t0, t1) -> dict:
     accepted drafts; ``completion_tokens`` is their sum.
 
     Drafted is MTPLX's ``drafted_tokens`` when it's above 0, else accepted + rejected when there were
-    rejections, else unknown. (With the DFlash drafter, the probe saw 128 accepted, 0 rejected and 0
+    rejections, else unknown. (With MTPLX's DFlash drafter, the probe saw 128 accepted, 0 rejected and 0
     drafted, which would otherwise read as a 100% acceptance rate.)"""
     st = _spec()
     for row in status_rows:
