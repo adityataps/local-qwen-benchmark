@@ -1,0 +1,332 @@
+/* Dashboard styles. Colors are the dataviz reference palette: one series color (blue, validated against
+   both surfaces), status colors only for states and always next to an icon and a word. Dark mode has
+   its own steps, not an automatic flip. */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1);
+  --series: #257de0;
+  --series-on: #1b64be;
+  --good: #0aac23;
+  --good-text: #006c10;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+  --info: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1);
+    --series: #338ced;
+    --series-on: #6aabf1;
+    --good-text: #53c556;
+    --info: #338ced;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+h1 {
+  font-size: 20px;
+  margin: 0;
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 10px;
+}
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 14px 0 6px;
+}
+code {
+  font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.between {
+  justify-content: space-between;
+}
+.muted {
+  color: var(--ink-2);
+}
+.small {
+  font-size: 12px;
+}
+.tone-critical {
+  color: var(--critical);
+  font-weight: 600;
+}
+
+/* badges and chips: status color as a small key, the word in normal ink */
+.badge,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.badge::first-letter {
+  font-weight: 700;
+}
+.good {
+  box-shadow: inset 3px 0 0 var(--good);
+}
+.warning {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+.serious {
+  box-shadow: inset 3px 0 0 var(--serious);
+}
+.critical {
+  box-shadow: inset 3px 0 0 var(--critical);
+}
+.info {
+  box-shadow: inset 3px 0 0 var(--info);
+  font-weight: 600;
+}
+.chip.muted {
+  color: var(--ink-2);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+.tile .big {
+  font-size: 22px;
+  font-weight: 600;
+}
+.progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--grid);
+  overflow: hidden;
+}
+.progress div {
+  height: 100%;
+  background: var(--series);
+  border-radius: 4px;
+}
+.current {
+  margin: 10px 0 0;
+}
+.failures {
+  padding-left: 0;
+  list-style: none;
+}
+
+.lines {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.reps {
+  display: grid;
+  gap: 10px;
+}
+.cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.seg button {
+  border: 0;
+  border-radius: 0;
+}
+.seg button.on {
+  background: var(--series);
+  color: #ffffff;
+}
+button,
+select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+/* charts */
+.chart {
+  position: relative;
+}
+svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.bars .label,
+.bars .value,
+.tick {
+  fill: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bars .value {
+  fill: var(--ink);
+}
+.bar {
+  fill: var(--series);
+}
+.bar.on {
+  fill: var(--series-on);
+}
+.hit {
+  fill: transparent;
+}
+g:focus {
+  outline: none;
+}
+g:focus .bar {
+  fill: var(--series-on);
+}
+.axis {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+.grid {
+  stroke: var(--grid);
+  stroke-width: 1;
+}
+.series {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.cross {
+  stroke: var(--axis);
+  stroke-width: 1;
+}
+.dot {
+  fill: var(--series);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.line-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.empty {
+  height: 70px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  border: 1px dashed var(--grid);
+  border-radius: 6px;
+}
+.tip {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 12px;
+  z-index: 2;
+}
+.tip strong {
+  font-size: 14px;
+}
+.tip.inline {
+  top: 4px;
+  right: 6px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--grid);
+}
+th {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.table-wrap {
+  margin-top: 12px;
+  overflow-x: auto;
+}
+summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}

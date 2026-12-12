@@ -306,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     if found:
         print("not starting:\n  " + "\n  ".join(found))
         return 1
+    units.update_status(queue=str(a.queue.resolve()))  # so the dashboard shows this queue
     r = run(entries, allow_production=a.allow_production)
     print(f"ran {len(r['ran'])}, skipped {len(r['skipped'])}, failed {len(r['failed'])}, stopped {r['stopped']}")
     return 1 if r["failed"] else 0
