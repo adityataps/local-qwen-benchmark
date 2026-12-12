@@ -6,7 +6,7 @@
 #                            Ollama.app (its server on :11434 could load a model mid-run), and arm
 #                            the watchdog (default 5 h)
 #   ops/ops.sh up                stop test servers (:8003, Ollama :11435), restore prod oMLX (:8002),
-#                            reopen Ollama.app if `down` quit it, Hermes, resume OpenClaw
+#                            restart Ollama.app and the Hermes gateway if `down` stopped them, resume OpenClaw
 #   ops/ops.sh status            show what is running
 #   ops/ops.sh renew             re-issue the OpenClaw suspension lease (the renewer calls this)
 #   ops/ops.sh watchdog <hours>  detached safety net: runs `up --force` at the deadline unless `up` already ran
@@ -75,7 +75,7 @@ down)
   nohup bash -c "while [ -f '$ST/window-open' ]; do sleep 45; [ -f '$ST/window-open' ] && '$0' renew; done" >/dev/null 2>&1 &
   log "OpenClaw suspension renewer started (pid $!)"
   fi
-  for _ in 1 2 3; do hd="$(hermes_domain)" || break; launchctl bootout "$hd/$HERMES_LABEL" 2>>"$LOG"; log "Hermes gateway stopped ($hd)"; sleep 1; done
+  for _ in 1 2 3; do hd="$(hermes_domain)" || break; launchctl bootout "$hd/$HERMES_LABEL" 2>>"$LOG"; touch "$ST/hermes-stopped"; log "Hermes gateway stopped ($hd)"; sleep 1; done
   for _ in $(seq 1 20); do  # prod log quiet for 60 s = nothing in flight
     idle=$(( $(date +%s) - $(stat -f %m "$PROD_LOG" 2>/dev/null || echo 0) )); [ "$idle" -ge 60 ] && break
     log "prod oMLX busy (log written ${idle}s ago); waiting"; sleep 15
@@ -104,7 +104,12 @@ up)
   loaded "$U/$PROD_LABEL" || { launchctl bootstrap "$U" "$PROD_PLIST" 2>>"$LOG"; log "prod oMLX bootstrapped"; }
   for _ in $(seq 1 60); do prod_healthy && break; sleep 5; done
   prod_healthy && log "prod oMLX healthy on :8002" || log "ERROR: prod oMLX not healthy after 5 min"
-  hermes_domain >/dev/null || { launchctl bootstrap "$HU" "$HERMES_PLIST" 2>>"$LOG"; log "Hermes gateway started"; }
+  if [ -f "$ST/hermes-stopped" ]; then  # only restart it if `down` stopped it
+    hermes_domain >/dev/null || { launchctl bootstrap "$HU" "$HERMES_PLIST" 2>>"$LOG"; log "Hermes gateway started"; }
+    rm -f "$ST/hermes-stopped"
+  else
+    log "Hermes gateway left as it was (down didn't stop it)"
+  fi
   rm -f "$ST/window-open"   # stops the renewer before we resume
   if [ -s "$ST/openclaw-suspension-ids" ]; then
     ok=1
