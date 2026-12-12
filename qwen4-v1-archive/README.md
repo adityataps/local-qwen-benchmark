@@ -1,5 +1,11 @@
 # Qwen4 serving experiment (Dec 2026)
 
+> **Archived on 2026-12-11.** This is the first Qwen4 study (Dec 4–6), kept as it ran. Its successor, the v2 serving benchmark, is in [`../qwen4/`](../qwen4/README.md). Production still runs this study's winner.
+>
+> Three things moved on with v2 and are in `../qwen4/`, not here: [`ops/`](../qwen4/ops/) (`ops.sh`, `cutover.sh`) and the capture scripts that built the envelopes and jobs ([`capture_openclaw.py`, `capture_hermes.py`, `make_jobs.py`](../qwen4/capture/)). `private/`, `runs/` and `logs/` also stay in `../qwen4/` on the Mac Studio.
+>
+> The scripts here aren't meant to run from this folder: each one looks for `private/`, `runs/`, `capture/` and `ops/` in its own parent folder, which is now this archive. To rerun the study, check out `main` at `3e19773`, where it is still in `qwen4/`. Paths in the rest of this README are as they were.
+
 Which Qwen4-35B-A3B serving configuration is best for the home lab's two agents, **OpenClaw** and **Hermes**, on the Mac Studio (M4 Max, 128 GB)? It tests the provider-side optimizations, **MTP speculative decoding** and **continuous batching**, against an out-of-the-box Ollama baseline. It then compares the two agents on the same real tasks.
 
 This is a follow-up to the November Qwen3.8 study, archived unchanged in [`../qwen3.8-archive/`](../qwen3.8-archive/README.md). This folder is self-contained.
