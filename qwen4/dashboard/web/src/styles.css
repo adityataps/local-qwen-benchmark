@@ -328,8 +328,8 @@ summary {
 }
 
 /* series chart */
-.series-chart {
-  max-width: 900px;
+.chart.series-chart {
+  max-width: none;
 }
 .legend {
   display: flex;

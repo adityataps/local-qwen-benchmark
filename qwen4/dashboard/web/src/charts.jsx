@@ -4,7 +4,7 @@
 //                   provider, with dash and marker by speculation mode, a legend that toggles lines, and
 //                   a crosshair tooltip listing every line at that x
 // All text goes in as React children (escaped), never as HTML.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fmt, num } from "./metrics.js";
 
 /**
@@ -134,8 +134,17 @@ export function SeriesChart({ xs, series, xTitle, unit, digits }) {
   const ref = useRef(null);
   const [hover, setHover] = useState(null);
   const [hidden, setHidden] = useState(() => new Set());
-  const width = 760;
-  const height = 300;
+  // Draw at the card's real width, so the chart fills it and text stays at its CSS size.
+  const box = useRef(null);
+  const [width, setWidth] = useState(900);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(320, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const height = Math.round(Math.min(380, Math.max(240, width * 0.36)));
   const pad = { l: 56, r: 20, t: 12, b: 42 };
   const shown = series.filter((s) => !hidden.has(s.name));
   const vals = shown.flatMap((s) => xs.map((x) => num(s.points[x.key]?.v))).filter((v) => v !== null);
@@ -183,7 +192,7 @@ export function SeriesChart({ xs, series, xTitle, unit, digits }) {
     : [];
 
   return (
-    <div className="chart series-chart">
+    <div className="chart series-chart" ref={box}>
       <div className="legend" role="group" aria-label="lines (click to hide or show)">
         {series.map((s) => (
           <button
