@@ -1,36 +1,58 @@
-"""Build the v2 prefill and decode prompts once, measured with the Qwen4 tokenizer. Writes to private/v2/.
+"""Build the prefill and decode prompts once, measured with the Qwen4 tokenizer. Writes to private/v2/.
 
-  ~/.local/share/llm-serving-trial/omlx-085/venv/bin/python -I bench/build_inputs.py      (from qwen4/)
+Run it once, from the qwen4/ folder, before any test::
 
-Needs `transformers` and `xgrammar` (the omlx-085 venv has both) and reads files that stay on this Mac. Its outputs are prompts,
-so they live in private/ and are never committed. The agent-shaped jobs are not built here: they are
-private/jobs.json and private/jobs-hermes.json, from capture/make_jobs.py, used unchanged.
+    ~/.local/share/llm-serving-trial/omlx-085/venv/bin/python -I bench/build_inputs.py
 
-prefill.json  one prompt per size (8K, 25K, 50K, 100K tokens, measured with the chat template): a short
-              generic system prompt, then the fill text pasted in by "the user" in ~1,500-character parts with
-              short fixed acknowledgements, then a final question. No tools: an agent envelope alone is 14-21K
-              tokens, so it can't make an 8K prompt, and the agent-shaped test covers the real envelopes. Each
-              request is made cold at send time (bench/workloads.py puts a unique tag at the very start of the
-              system prompt), so the same prompt can be reused.
-decode.json   12 short prompts (1.0-1.5K tokens, no tools), each a different part of the fill text plus a question
-              asking for a long answer, so concurrent decode requests share no prefix.
+It needs ``transformers`` and ``xgrammar`` (the omlx-085 environment has both; the rc1 one lacks
+xgrammar) and the oMLX 0.8.5 source tree on this Mac. It prints each prompt's token count and takes a few
+seconds. Running it again gives the same files.
 
-Fill text, in a fixed order: the same public oMLX docs as capture/make_jobs.py, then oMLX's own Python source
-(Apache-2.0). The docs alone are ~59K tokens, too few for 100K prompts.
+Its outputs are prompts, so they go in ``private/`` and are never committed. The agent-shaped jobs are not
+built here: they are ``private/jobs.json`` and ``private/jobs-hermes.json`` from ``capture/make_jobs.py``,
+used unchanged.
+
+Outputs
+-------
+prefill.json
+    One prompt per size: 8K, 25K, 50K and 100K tokens, counted with the chat template. Each is a short
+    generic system prompt, then "the user" pasting the fill text in parts of about 1,500 characters, each
+    answered with a short fixed acknowledgement, then a final one-sentence question.
+
+    There are no tools. An agent's system prompt and tools alone are 14-21K tokens, so they can't make an
+    8K prompt, and prefill time depends on the token count, not on what the tokens are. The agent-shaped
+    test covers the real envelopes.
+
+    The same prompts are reused for every request. ``workloads`` makes each request cold at send time by
+    putting a unique tag at the very start of the system prompt.
+
+decode.json
+    12 short prompts of 1.0-1.5K tokens with no tools. Each is a different stretch of the fill text plus a
+    question asking for a long answer, so decode requests sent together share no prefix.
+
+Fill text
+---------
+In a fixed order: the public oMLX docs that ``capture/make_jobs.py`` uses, then oMLX's own Python source
+(Apache-2.0). The docs alone are about 59K tokens, too few for a 100K prompt. Prefill prompts take the
+first parts; decode prompts take the parts after those.
 """
 
 import json
 import re
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[1]  # the qwen4/ folder
+HERE = Path(__file__).resolve().parents[1]
+"""The qwen4/ folder."""
 PRIVATE = HERE / "private"
 OUT = PRIVATE / "v2"
+"""Where the prompt files are written."""
 TRIAL = Path.home() / ".local/share/llm-serving-trial"
 TOKENIZER = TRIAL / "omlx-085/models/Qwen4-35B-A3B-oQ4e-mtp"
-SRC = TRIAL / "omlx-085/src"  # oMLX 0.8.5 source tree: a fixed snapshot (sha256 in omlx-085/omlx-source.sha256)
+"""The model folder whose tokenizer and chat template count the tokens."""
+SRC = TRIAL / "omlx-085/src"
+"""The oMLX 0.8.5 source tree the fill text comes from: a fixed snapshot (sha256 in omlx-085/omlx-source.sha256)."""
 
-DOC_FILES = [  # the same list and order as capture/make_jobs.py
+DOC_FILES = [
     "docs/TESTING.md",
     "docs/experimental/MoE_Expert_Offload.md",
     "README.md",
@@ -48,7 +70,8 @@ DOC_FILES = [  # the same list and order as capture/make_jobs.py
     "docs/affine8.md",
     "docs/custom-kernels.md",
 ]
-CODE_FILES = [  # then source files, largest first gives the most text for the fewest files
+"""The docs used first, in order: the same list and order as capture/make_jobs.py."""
+CODE_FILES = [
     "omlx/scheduler.py",
     "omlx/engine_pool.py",
     "omlx/server.py",
@@ -56,27 +79,47 @@ CODE_FILES = [  # then source files, largest first gives the most text for the f
     "omlx/oq.py",
     "omlx/model_settings.py",
 ]
+"""The source files used after the docs, largest first: the most text from the fewest files."""
 SIZES = [8_000, 25_000, 50_000, 100_000]
+"""The prefill prompt sizes in tokens. Each prompt is the shortest one that reaches its size."""
 DECODE_PROMPTS = 12
+"""How many decode prompts: enough that a cell's 4 requests never share one."""
 DECODE_TARGET = 1_000
+"""The smallest size of a decode prompt, in tokens."""
 TIMESTAMP = "[Fri 2026-12-04 15:43 EST] "
+"""A fixed timestamp, written like the agents' own, so the prompts never change between builds."""
 PREFILL_QUESTION = TIMESTAMP + "Summarize the material above in one sentence."
+"""The prefill prompts' last message. Its answer doesn't matter: prefill requests stop after one token."""
 SYSTEM = "You are a helpful assistant. Answer using the material the user provides."
+"""The prefill prompts' system prompt."""
 DECODE_QUESTION = (
     "Explain the material above to a new engineer joining the project, as a structured tutorial with "
     "sections, worked examples and a short glossary. Be thorough, at least 700 words."
 )
+"""The decode prompts' question: it asks for a reply long enough to reach the 1024-token cap."""
 
 
 def fill_parts():
-    """Yield (source file, ~1,500-character part) in a fixed order: docs paragraphs, then code blocks."""
+    """Yield the fill text as parts of about 1,500 characters, always in the same order.
+
+    Docs are split at blank lines (paragraphs), and code before unindented lines (top-level definitions).
+    Pieces are joined until a part reaches 1,500 characters. A part that runs long is cut at the last line
+    break before 1,500 characters, or at exactly 1,500 if there's no line break past character 500: one
+    source file has a very long line that would otherwise make a 148K-token part.
+
+    Yields:
+        ``(file, text)``: the source file's path within the oMLX tree, and the part's text.
+
+    Raises:
+        RuntimeError: If all the files are used up.
+    """
     buf = ""
     for f in DOC_FILES + CODE_FILES:
         text = (SRC / f).read_text(errors="replace")
-        sep = r"\n\s*\n" if f.endswith(".md") else r"\n(?=\S)"  # code: split before unindented lines
+        sep = r"\n\s*\n" if f.endswith(".md") else r"\n(?=\S)"
         for piece in re.split(sep, text):
             buf += piece.rstrip() + ("\n\n" if f.endswith(".md") else "\n")
-            while len(buf) >= 1500:  # a long piece (e.g. a big literal in code) is cut into 1,500-char slices
+            while len(buf) >= 1500:
                 cut = buf.rfind("\n", 0, 1500)
                 cut = cut if cut > 500 else 1500
                 yield f, buf[:cut].strip("\n")
@@ -85,12 +128,19 @@ def fill_parts():
 
 
 def main():
+    """Build both prompt files and write them to ``OUT``, printing each prompt's token count.
+
+    Prefill: one history grows part by part; each size's prompt is the history at the first point where the
+    whole prompt reaches that size, so the 8K prompt is the start of the 25K one, and so on. Decode: each
+    prompt takes fresh parts, after those the prefill prompts used, until it reaches ``DECODE_TARGET``.
+    """
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(str(TOKENIZER), trust_remote_code=True)
     system = [{"role": "system", "content": SYSTEM}]
 
     def count(messages):
+        """Tokens in the prompt as the model sees it: the chat template applied, ready for its reply."""
         return len(tok.apply_chat_template(messages, tokenize=True, add_generation_prompt=True))
 
     # ---- prefill: one growing history; each size is the shortest prefix of it that reaches its target

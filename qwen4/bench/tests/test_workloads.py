@@ -40,6 +40,8 @@ def agent_jobs(prefix_len=3):
 
 
 class WorkloadsTest(unittest.TestCase):
+    """workloads.py on made-up input files written to a temporary folder."""
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
@@ -72,15 +74,18 @@ class WorkloadsTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_inputs_check(self):
+        """check_inputs finds nothing wrong with well-formed input files."""
         self.assertEqual(workloads.check_inputs(), [])
 
     def test_cell_counts_and_names_unique(self):
+        """Each phase has the expected number of cells, and every cell name is unique."""
         for phase, n in (("prefill", 12), ("decode", 6), ("agent", 12)):
             cs = workloads.cells(phase)
             self.assertEqual(len(cs), n)
             self.assertEqual(len({c.name for c in cs}), n)
 
     def test_prefill_batches_cold_and_deterministic(self):
+        """Prefill: the right batch shape, a unique cold tag per request, the same on every runtime, new each repetition."""
         for cell in workloads.cells("prefill"):
             bs = workloads.batches(cell, rep=1)
             self.assertEqual([len(b) for b in bs], [cell.concurrency] * workloads.ROUNDS[cell.concurrency])
@@ -97,12 +102,14 @@ class WorkloadsTest(unittest.TestCase):
         self.assertNotEqual(a[0][0].messages, c[0][0].messages)  # different across repetitions
 
     def test_decode_distinct_prompts_in_a_cell(self):
+        """Decode: no two requests in a cell share a prompt, and each has the cell's reply cap and thinking level."""
         for cell in workloads.cells("decode"):
             reqs = [r for b in workloads.batches(cell, rep=1) for r in b]
             self.assertEqual(len({r.messages[-1]["content"] for r in reqs}), len(reqs))
             self.assertTrue(all(r.max_tokens == workloads.MAX_TOKENS and r.thinking == cell.thinking for r in reqs))
 
     def test_agent_conversations(self):
+        """Agent: turn order, session headers (OpenClaw only), turn tags, the prime matching the history, inputs unchanged."""
         oc = [c for c in workloads.cells("agent") if c.envelope == "openclaw"][0]
         he = [c for c in workloads.cells("agent") if c.envelope == "hermes"][0]
         convs = workloads.conversations(oc, rep=1)
@@ -130,6 +137,8 @@ LOG_LOCK = threading.Lock()
 
 
 class Slow(http.server.BaseHTTPRequestHandler):
+    """A fake runtime that takes 50 ms per request and logs when each starts and ends."""
+
     def log_message(self, *a):
         pass
 
@@ -149,6 +158,8 @@ class Slow(http.server.BaseHTTPRequestHandler):
 
 
 class DriveTest(WorkloadsTest):
+    """drive.py against the slow fake runtime, checking what overlapped."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -166,6 +177,7 @@ class DriveTest(WorkloadsTest):
         LOG.clear()
 
     def test_conversations_in_order_and_bounded(self):
+        """Primes go first; no conversation ever has two turns in flight; at most N run at once."""
         cell = [c for c in workloads.cells("agent") if c.envelope == "openclaw" and c.concurrency == 2][0]
         seen = []
         measured, primes = drive.run_conversations(
@@ -184,6 +196,7 @@ class DriveTest(WorkloadsTest):
         self.assertEqual(peak, 2)
 
     def test_batches_wait_for_each_other(self):
+        """A batch starts only after every request of the previous batch has finished."""
         cell = [c for c in workloads.cells("decode") if c.concurrency == 2][0]
         drive.run_batches(self.rt, workloads.batches(cell, 1), lambda r, role: None)
         ev = sorted(LOG, key=lambda e: e[2])

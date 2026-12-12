@@ -1,14 +1,22 @@
 """Drivers: send a cell's requests at the cell's concurrency.
 
-  run_batches         prefill / decode: each batch's requests start together; the next batch starts when all
-                      of them have finished.
-  run_conversations   agent: up to `concurrency` conversations at once. A conversation sends its next turn only
-                      after the previous one answered (the Dec 11 harness sent turn 2 of a session while turn 1
-                      was still running, which MTPLX refused with 409). Priming runs first, one conversation at a
-                      time, and is not measured.
+``workloads`` decides what to send; this module decides when. Each request is sent on its own thread with
+``client.send``, so requests that should overlap really do.
 
-`on_result(result, role)` is called from the sending thread as each request finishes (role: "measured" or
-"prime"), so the caller can write it to disk and update live status immediately.
+    run_batches        For prefill and decode. Each batch's requests start together, and the next batch
+                       starts only when all of them have finished.
+    run_conversations  For the agent-shaped test. First the unmeasured primes, one conversation at a time.
+                       Then up to ``concurrency`` conversations run at once, and each sends its next turn
+                       only after the previous one answered.
+
+Why conversations wait for each answer: the Dec 11 harness sent turn 2 of a session while turn 1 was
+still running. MTPLX refused those with 409 "session already in flight", and the harness counted the
+refusals as successes. Real agents never do this, so the benchmark doesn't either.
+
+Both functions call ``on_result(result, role)`` as each request finishes, from the thread that sent it.
+``role`` is ``"measured"`` or ``"prime"``. The caller uses it to write each result to disk at once and to
+update the live status, so a run stopped partway keeps everything finished so far. Because it's called
+from several threads, ``on_result`` must be safe to call concurrently.
 """
 
 from __future__ import annotations
@@ -21,9 +29,23 @@ from .client import Request, Result, Runtime, send
 from .workloads import Conversation
 
 OnResult = Callable[[Result, str], None]
+"""The type of the ``on_result`` callback: ``(result, role) -> None``."""
 
 
 def run_batches(rt: Runtime, batches: list[list[Request]], on_result: OnResult) -> list[Result]:
+    """Send batches of requests, one batch at a time.
+
+    All requests in a batch start at the same moment, each on its own thread. The function waits for every
+    request in the batch to finish before starting the next batch.
+
+    Args:
+        rt: The runtime to send to.
+        batches: From ``workloads.batches``.
+        on_result: Called with ``(result, "measured")`` as each request finishes.
+
+    Returns:
+        Every Result, in the order the requests finished.
+    """
     results: list[Result] = []
     lock = threading.Lock()
 
@@ -45,9 +67,25 @@ def run_batches(rt: Runtime, batches: list[list[Request]], on_result: OnResult) 
 def run_conversations(
     rt: Runtime, convs: list[Conversation], concurrency: int, on_result: OnResult
 ) -> tuple[list[Result], list[Result]]:
-    """Returns (measured, primes)."""
+    """Prime every conversation, then send their turns with at most ``concurrency`` running at once.
+
+    Primes go one at a time, so loading the caches doesn't overlap with anything. Then ``concurrency``
+    worker threads each take a conversation from a shared queue, send its turns strictly in order (each turn
+    waits for the previous answer), and take the next conversation when done. So a conversation never has
+    two turns in flight, and at most ``concurrency`` requests run at once.
+
+    Args:
+        rt: The runtime to send to.
+        convs: From ``workloads.conversations``.
+        concurrency: The most conversations to run at once.
+        on_result: Called with ``(result, "prime")`` for each prime and ``(result, "measured")`` for each
+            turn, as each finishes.
+
+    Returns:
+        ``(measured, primes)``: the turns' Results in the order they finished, and the primes' Results.
+    """
     primes = []
-    for c in convs:  # sequential and unmeasured
+    for c in convs:
         r = send(rt, c.prime)
         primes.append(r)
         on_result(r, "prime")
@@ -64,7 +102,7 @@ def run_conversations(
                 conv = todo.get_nowait()
             except queue.Empty:
                 return
-            for turn in conv.turns:  # strictly in order: the next turn waits for this one's answer
+            for turn in conv.turns:  # send blocks, so the next turn waits for this one's answer
                 r = send(rt, turn)
                 with lock:
                     results.append(r)

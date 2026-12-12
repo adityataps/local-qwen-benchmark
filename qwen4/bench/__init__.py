@@ -1,0 +1,59 @@
+"""Qwen4 serving benchmark, version 2: the library the notebooks use to run and record the tests.
+
+The question this answers: which runtime should serve Qwen4 to the local Hermes and OpenClaw agents? It
+compares oMLX, MTPLX and Ollama, each in its fastest form and with speculative decoding off, on prefill
+speed, decode speed and throughput under parallel requests. The full design is in
+``docs/Qwen4 - Benchmark v2 Design.md``; section numbers in these docstrings refer to it.
+
+Reading the code
+----------------
+Read the modules in this order. Each one only uses the ones above it.
+
+    client        Sends one streaming chat request to a runtime and records its timing, token
+                  counts and any error. Start here.
+    workloads     Defines the cells of each test (for example "25K prompt, 2 requests at once") and
+                  builds the exact requests each cell sends.
+    drive         Sends a cell's requests at the cell's concurrency: batches for prefill and decode,
+                  ordered conversations for the agent-shaped test.
+    build_inputs  A one-time script that builds the prefill and decode prompts. Not imported by the
+                  others.
+
+Still to come: ``telemetry`` (power, temperature, memory, speculation stats), ``servers`` (start and stop
+each runtime config), ``units`` and ``run_queue`` (resumable units, the notebook queue and the dry run),
+and the dashboard.
+
+How the pieces fit
+------------------
+One notebook runs one test (phase) for one runtime config::
+
+    workloads.cells("decode")                      -> the 6 decode cells
+    workloads.batches(cell, rep=1)                 -> that cell's requests, grouped in batches
+    drive.run_batches(runtime, batches, on_result) -> sends them; on_result saves each Result
+    client.send(runtime, request)                  -> one request, used by drive
+
+Words used throughout
+---------------------
+    runtime       A test server: oMLX, MTPLX or Ollama, at a base URL (``client.Runtime``).
+    config        A runtime plus its settings, such as "omlx-dflash" (design doc, section 2).
+    phase         One of the three tests: ``prefill``, ``decode``, ``agent``.
+    cell          One measured setting within a phase (``workloads.Cell``).
+    repetition    One full pass over every cell. Each config runs 3. Written ``rep`` or ``r1``.
+    job id        A request's stable name, such as ``r1/decode/c2-high/b0.1/d02``. It also sets the
+                  request's random seed, so every runtime gets the same seed for the same request.
+    envelope      An agent's system prompt and tool list, OpenClaw's or Hermes's.
+    cold / warm   Whether the runtime's prompt cache can reuse anything: prefill and decode requests
+                  are made cold; agent turns are warm (their shared history is cached first).
+    speculation   Speculative decoding: a small drafter (MTP head or DFlash2) guesses several tokens
+                  and the model checks them in one step. It changes speed, not the output's distribution.
+
+Data handling
+-------------
+Prompts and reply text come from real agent sessions, so they stay in ``private/`` and ``runs/`` and are
+never committed. Only summary numbers are committed (section 7).
+
+Tests
+-----
+Run from the ``qwen4/`` folder. They use fake servers and made-up inputs, never ``private/``::
+
+    python3 -m unittest discover -s bench/tests
+"""

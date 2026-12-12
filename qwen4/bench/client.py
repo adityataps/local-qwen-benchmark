@@ -1,27 +1,53 @@
 """Request engine: send one streaming chat request to a runtime and record everything about it.
 
-Two wire formats:
-  "openai"  oMLX and MTPLX: POST {base}/v1/chat/completions, server-sent events (SSE)
-  "ollama"  Ollama: POST {base}/api/chat, newline-delimited JSON (its OpenAI endpoint drops top_k and min_p)
+Every measurement in the benchmark goes through ``send``. It takes a ``Runtime`` (where the server is) and
+a ``Request`` (what to send), streams the answer, and returns a ``Result``. It never raises: a failure is
+recorded on the Result, so one bad request can't stop a run.
 
-Every request carries the same fixed sampling settings (SAMPLING) and a per-job seed, so the runtimes are
-compared on equal terms (design doc, section 3.1).
+Example
+-------
+::
 
-What is recorded (Result):
-  - send time, and the arrival time of every streamed chunk with its kind (reasoning / content / tool call)
-    and its length in characters. A chunk can hold several tokens (speculative decoding often emits a run of
-    accepted tokens at once), so chunk times are what the wire shows, not per-token times.
-  - the usage block the runtime reports (prompt, cached, completion, reasoning tokens) and the finish reason.
-  - errors. Anything that isn't a clean, complete answer is an error, recorded and never raised:
-      http      the server answered with an HTTP error status (e.g. MTPLX's 409 "session already in flight")
-      stream    the stream reported an error itself (finish_reason "error", or an error object)
-      truncated the stream ended without its end marker ([DONE], or Ollama's done: true)
-      empty     no tokens came back although max_tokens > 1
-      exception the connection failed or timed out
-    The Dec 11 harness counted a finish_reason "error" stream as a success; this module never does.
+    rt = Runtime("omlx", "http://127.0.0.1:8003", "Qwen4-35B-A3B-oQ4e-mtp")
+    req = Request("demo/1", [{"role": "user", "content": "Hi"}], max_tokens=64, thinking="off")
+    r = send(rt, req)
+    r.ok               # True if the answer came back clean and complete
+    r.timing()         # {"ttft_s": 0.21, "decode_tps": 71.3, ...}
+    r.record()         # one JSON-able dict for requests.jsonl, without the reply text
 
-The reply text is kept on the Result for the caller to store in runs/ (never committed); this module never
-prints it. Stdlib only.
+Wire formats
+------------
+    "openai"  oMLX and MTPLX: POST {base}/v1/chat/completions, answered with server-sent events (SSE).
+    "ollama"  Ollama: POST {base}/api/chat, answered with one JSON object per line. Ollama's native API is
+              used because its OpenAI-compatible endpoint ignores top_k and min_p.
+
+Fixed sampling
+--------------
+Every request to every runtime carries the same sampling settings (``SAMPLING``) and a seed taken from its
+job id, so the runtimes are compared on equal terms (design doc, section 3.1). Each runtime accepts a
+different set of field names; ``OPENAI_FIELDS`` and ``OLLAMA_OPTIONS`` map the settings onto them.
+
+What a Result records
+---------------------
+- The send time, and the arrival time of every streamed chunk with its kind (reasoning, content or tool
+  call) and its length in characters. One chunk can hold several tokens, because speculative decoding often
+  sends a run of accepted tokens at once, so these are arrival times as seen on the wire, not per-token
+  times.
+- The token counts the runtime reports (prompt, cached, completion, reasoning) and the finish reason.
+- Errors. Anything that isn't a clean, complete answer is an error, of one of these kinds:
+
+    http       The server answered with an HTTP error status, for example MTPLX's 409 "session already in
+               flight".
+    stream     The stream reported an error itself: finish_reason "error", or an error object.
+    truncated  The stream ended without its end marker ([DONE], or Ollama's ``done: true``).
+    empty      No tokens came back, although max_tokens was more than 1.
+    exception  The connection failed or timed out, or the stream couldn't be parsed.
+
+  The Dec 11 harness counted a stream that ended with finish_reason "error" as a success. This module
+  never does.
+
+The reply text is kept on the Result so the caller can save it in ``runs/``, which is never committed.
+This module never prints it. It uses only the Python standard library.
 """
 
 from __future__ import annotations
@@ -33,7 +59,6 @@ import urllib.request
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-# Qwen4's published defaults, sent explicitly on every request to every runtime (design doc, section 3.1).
 SAMPLING = {
     "temperature": 1.0,
     "top_p": 0.95,
@@ -42,15 +67,19 @@ SAMPLING = {
     "presence_penalty": 0.0,
     "repetition_penalty": 1.0,
 }
+"""Qwen4's published sampling defaults, sent explicitly on every request (design doc, section 3.1)."""
 
-# Which of SAMPLING each OpenAI-style runtime accepts as a request field (from its request model's source):
-# oMLX 0.8.6rc1 api/openai_models.py has all six; MTPLX 3.0 server/openai.py has no min_p or
-# repetition_penalty (its defaults are the same values, 0 and off).
 OPENAI_FIELDS = {
     "omlx": ("temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty"),
     "mtplx": ("temperature", "top_p", "top_k", "presence_penalty"),
 }
-# Ollama's native option names for the same settings.
+"""Which ``SAMPLING`` keys each OpenAI-style runtime accepts as request fields.
+
+Taken from each runtime's request model in its source: oMLX 0.8.6rc1 (``api/openai_models.py``) accepts all
+six. MTPLX 3.0 (``server/openai.py``) has no min_p or repetition_penalty field; its built-in values are the
+same as ours (0 and off), so leaving them out changes nothing.
+"""
+
 OLLAMA_OPTIONS = {
     "temperature": "temperature",
     "top_p": "top_p",
@@ -59,60 +88,124 @@ OLLAMA_OPTIONS = {
     "presence_penalty": "presence_penalty",
     "repetition_penalty": "repeat_penalty",
 }
+"""Ollama's option name for each ``SAMPLING`` key. Only the repetition penalty is named differently."""
 
 
 @dataclass
 class Runtime:
-    """Where and how to reach one test server."""
+    """Where and how to reach one test server.
 
-    kind: str  # "omlx" | "mtplx" | "ollama"
-    base_url: str  # e.g. http://127.0.0.1:8003 (no /v1)
-    model: str  # the model id the server serves
+    Attributes:
+        kind: ``"omlx"``, ``"mtplx"`` or ``"ollama"``. Picks the wire format and the sampling fields.
+        base_url: The server's address without ``/v1``, for example ``http://127.0.0.1:8003``.
+        model: The model id the server serves, sent as the request's ``model`` field.
+    """
+
+    kind: str
+    base_url: str
+    model: str
 
     @property
     def api(self) -> str:
+        """The wire format: ``"ollama"`` for Ollama, ``"openai"`` for oMLX and MTPLX."""
         return "ollama" if self.kind == "ollama" else "openai"
 
 
 @dataclass
 class Request:
-    job_id: str  # stable id, e.g. "agent/openclaw/s1q2"; also seeds the sampler
+    """One chat request, the same for every runtime.
+
+    Attributes:
+        job_id: A stable name, such as ``r1/agent/openclaw-c2-high/s1q2``. It names the request in the
+            results, and ``_seed`` turns it into the sampling seed.
+        messages: The chat messages, in OpenAI format (``{"role": ..., "content": ...}``).
+        max_tokens: The most tokens the reply may have. 1 for prefill tests, 1024 otherwise.
+        thinking: The reasoning effort: ``"high"`` or ``"off"``.
+        tools: The tool definitions to offer, in OpenAI format, or None for no tools.
+        headers: Extra HTTP headers, for example ``{"x-session-affinity": ...}`` for OpenClaw-style turns.
+        timeout_s: How long to wait, in seconds, for the connection and between streamed lines.
+    """
+
+    job_id: str
     messages: list[dict]
     max_tokens: int
-    thinking: str  # "high" | "off"
+    thinking: str
     tools: list[dict] | None = None
-    headers: dict[str, str] = field(default_factory=dict)  # e.g. {"x-session-affinity": ...} for OpenClaw jobs
+    headers: dict[str, str] = field(default_factory=dict)
     timeout_s: float = 1800.0
 
 
 @dataclass
 class Chunk:
-    t: float  # arrival time (time.time())
-    kind: str  # "reasoning" | "content" | "tool_call"
+    """One piece of streamed output, as it arrived.
+
+    Attributes:
+        t: Arrival time, from ``time.time()``.
+        kind: ``"reasoning"``, ``"content"`` or ``"tool_call"``.
+        chars: Length in characters (0 for a tool call).
+    """
+
+    t: float
+    kind: str
     chars: int
 
 
 @dataclass
 class Result:
+    """Everything recorded about one request.
+
+    Attributes:
+        job_id: The request's job id.
+        t_send: When the request was sent, from ``time.time()``.
+        t_done: When the stream ended or the request failed.
+        chunks: Every streamed chunk, in arrival order.
+        finish_reason: The runtime's reason for stopping, such as ``"stop"``, ``"length"`` or
+            ``"tool_calls"``, or None if it never said.
+        usage: Token counts in one shape for all runtimes: ``prompt_tokens``, ``cached_tokens``,
+            ``completion_tokens``, ``reasoning_tokens`` (None where a runtime doesn't report one) and
+            ``raw``, the runtime's own numbers.
+        error_kind: None if the request succeeded, otherwise ``http``, ``stream``, ``truncated``,
+            ``empty`` or ``exception`` (see the module docstring).
+        error: A short description of the error, or None.
+        http_status: The HTTP status for ``http`` errors, otherwise None.
+        content: The reply text. Saved in ``runs/`` only; never printed or committed.
+        reasoning: The reasoning text, handled like ``content``.
+        tool_calls: How many tool calls the reply made.
+    """
+
     job_id: str
     t_send: float
     t_done: float = 0.0
     chunks: list[Chunk] = field(default_factory=list)
     finish_reason: str | None = None
-    usage: dict[str, Any] = field(default_factory=dict)  # normalized, see _usage_openai / _usage_ollama
-    error_kind: str | None = None  # http | stream | truncated | empty | exception
+    usage: dict[str, Any] = field(default_factory=dict)
+    error_kind: str | None = None
     error: str | None = None
     http_status: int | None = None
-    content: str = ""  # reply text: stored in runs/ only, never printed or committed
+    content: str = ""
     reasoning: str = ""
     tool_calls: int = 0
 
     @property
     def ok(self) -> bool:
+        """True if the request got a clean, complete answer."""
         return self.error_kind is None
 
     def timing(self) -> dict[str, float | None]:
-        """Derived timings. decode_tps uses the runtime's completion token count over the streaming span."""
+        """Timings derived from the chunk arrival times and the runtime's token count.
+
+        Returns:
+            A dict with these keys. A value is None when it can't be computed, for example a failed
+            request or a one-token reply.
+
+            ttft_s: Time to first token: from sending to the first chunk of any kind.
+            ttft_visible_s: From sending to the first chunk that isn't reasoning, which is when an agent's
+                user starts to see an answer.
+            e2e_s: From sending to the end of the stream.
+            decode_tps: Decode speed in tokens per second: the runtime's completion token count, minus the
+                first token, divided by the time from the first chunk to the last.
+            tpot_ms: Time per output token in milliseconds, the inverse of decode_tps.
+        """
         first = self.chunks[0].t if self.chunks else None
         last = self.chunks[-1].t if self.chunks else None
         visible = next((c.t for c in self.chunks if c.kind != "reasoning"), None)
@@ -127,7 +220,11 @@ class Result:
         }
 
     def record(self) -> dict:
-        """One JSON-able line for requests.jsonl, without the reply text (that goes to a separate file)."""
+        """The Result as one JSON-able dict, for a line of ``requests.jsonl``.
+
+        Includes every attribute except ``content`` and ``reasoning`` (the reply text goes to a separate
+        file), plus ``ok`` and the keys from ``timing()``.
+        """
         d = asdict(self)
         for k in ("content", "reasoning"):
             d.pop(k)
@@ -137,7 +234,21 @@ class Result:
 
 
 def build_body(rt: Runtime, req: Request) -> dict:
-    """The request body for this runtime, with the fixed sampling settings and a per-job seed."""
+    """Build the JSON request body for this runtime.
+
+    Both formats get the messages, streaming on, the reply cap, the thinking level, the fixed sampling
+    settings and the job's seed. Ollama gets them as ``options`` plus ``think``. The OpenAI-style runtimes
+    get them as top-level fields, plus ``stream_options.include_usage`` so the last event carries the token
+    counts, and ``tool_choice: auto`` when there are tools. The reply cap is sent as both ``max_tokens`` and
+    ``max_completion_tokens`` because the runtimes differ in which one they read.
+
+    Args:
+        rt: The runtime to send to.
+        req: The request.
+
+    Returns:
+        The body as a dict, ready for ``json.dumps``.
+    """
     seed = _seed(req.job_id)
     if rt.api == "ollama":
         opts = {OLLAMA_OPTIONS[k]: v for k, v in SAMPLING.items()}
@@ -170,7 +281,19 @@ def build_body(rt: Runtime, req: Request) -> dict:
 
 
 def send(rt: Runtime, req: Request) -> Result:
-    """Send one request and stream the answer. Never raises; failures are recorded on the Result."""
+    """Send one request, stream the answer, and record it.
+
+    Blocks until the stream ends or fails. Safe to call from several threads at once; ``drive`` does that to
+    send concurrent requests.
+
+    Args:
+        rt: The runtime to send to.
+        req: The request.
+
+    Returns:
+        The Result. It never raises: a failure is recorded in ``error_kind`` and ``error``, and ``ok`` is
+        False.
+    """
     path = "/api/chat" if rt.api == "ollama" else "/v1/chat/completions"
     http = urllib.request.Request(
         rt.base_url.rstrip("/") + path,
@@ -201,7 +324,15 @@ def send(rt: Runtime, req: Request) -> Result:
 
 
 def _read_sse(resp, r: Result) -> bool:
-    """OpenAI-style SSE. Returns True if the stream reached [DONE]."""
+    """Read an OpenAI-style SSE stream into ``r``.
+
+    Each ``data:`` line is one JSON event. Records reasoning, content and tool-call chunks, the usage block
+    and the finish reason, and sets a ``stream`` error if an event carries an error object or finish_reason
+    ``"error"``.
+
+    Returns:
+        True if the stream reached ``data: [DONE]``; False if it ended before that.
+    """
     for raw in resp:
         line = raw.decode("utf-8", "replace").strip()
         if not line.startswith("data:"):
@@ -230,7 +361,14 @@ def _read_sse(resp, r: Result) -> bool:
 
 
 def _read_ollama(resp, r: Result) -> bool:
-    """Ollama NDJSON. Returns True if a line with done: true arrived."""
+    """Read an Ollama stream (one JSON object per line) into ``r``.
+
+    Records thinking, content and tool-call chunks. The last line (``done: true``) carries the finish reason
+    and the token counts. A line with an ``error`` key sets a ``stream`` error.
+
+    Returns:
+        True if a ``done: true`` line or an error line arrived; False if the stream ended before either.
+    """
     for raw in resp:
         line = raw.decode("utf-8", "replace").strip()
         if not line:
@@ -253,6 +391,7 @@ def _read_ollama(resp, r: Result) -> bool:
 
 
 def _add(r: Result, kind: str, text: str) -> None:
+    """Record a text chunk on ``r``, timestamped now. Empty text is ignored."""
     if text:
         r.chunks.append(Chunk(time.time(), kind, len(text)))
         if kind == "reasoning":
@@ -265,6 +404,7 @@ def _add(r: Result, kind: str, text: str) -> None:
 
 
 def _usage_openai(u: dict) -> dict:
+    """Turn an OpenAI-style usage block into the shape ``Result.usage`` documents."""
     return {
         "prompt_tokens": u.get("prompt_tokens"),
         "cached_tokens": (u.get("prompt_tokens_details") or {}).get("cached_tokens"),
@@ -275,7 +415,11 @@ def _usage_openai(u: dict) -> dict:
 
 
 def _usage_ollama(o: dict) -> dict:
-    """Ollama reports counts and server-side durations (ns). It has no cached-token or reasoning-token count."""
+    """Turn Ollama's final line into the shape ``Result.usage`` documents.
+
+    Ollama reports token counts and its own timings in nanoseconds, kept under ``raw``. It reports no
+    cached-token or reasoning-token count, so those are None.
+    """
     keys = (
         "prompt_eval_count",
         "eval_count",
@@ -294,7 +438,11 @@ def _usage_ollama(o: dict) -> dict:
 
 
 def _seed(job_id: str) -> int:
-    """A stable 31-bit seed from the job id (no hash randomization across processes)."""
+    """Turn a job id into a sampling seed between 0 and 2**31 - 2.
+
+    A simple polynomial hash rather than Python's ``hash()``, which changes between processes. The same job
+    id always gives the same seed, on every runtime and in every run.
+    """
     h = 0
     for b in job_id.encode():
         h = (h * 131 + b) % 2_147_483_647
@@ -302,5 +450,6 @@ def _seed(job_id: str) -> int:
 
 
 def _snippet(b: bytes | str, n: int = 300) -> str:
+    """The first ``n`` characters of an error body, for ``Result.error``."""
     s = b.decode("utf-8", "replace") if isinstance(b, bytes) else b
     return s[:n]
