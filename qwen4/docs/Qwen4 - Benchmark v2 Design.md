@@ -77,9 +77,9 @@ Every config runs the same three phases, each as its own notebook.
 - Session headers follow each agent's real behavior:
   - OpenClaw sends `x-session-affinity`, because its production model entry sets
     `sendSessionAffinityHeaders: true`.
-  - Hermes sends none (its `session_affinity_header` is opt-in and not set).
-  - MTPLX reads `x-session-affinity`, so OpenClaw jobs exercise its session bank and Hermes jobs don't, as in
-    production.
+  - Hermes sends it too, since 2026-12-12: its `session_affinity_header` setting (opt-in, and it takes a
+    header name) was set to `x-session-affinity` on the `omlx-macstudio` provider.
+  - oMLX ignores the header. MTPLX reads it, so both agents' jobs exercise MTPLX's session bank.
 - Thinking `high` and `off`. Reply cap 1024 tokens (section 3.1).
 - Measures: per-turn TTFT, split into queue wait and prefill where the runtime reports it, decode tok/s, total
   wall time for the 12 requests, and total tok/s.
@@ -213,3 +213,5 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
   without speculation left out (section 2); a status and results page (section 5.1).
 - 2026-12-11: the page is a local web app (Python backend, React frontend) on the LAN instead of a Claude
   artifact; a dry run and a test execution come before the trials (section 8).
+- 2026-12-12: Hermes's production config now sends `x-session-affinity`, so Hermes-style jobs send it too
+  (section 3C).
