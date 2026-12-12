@@ -65,6 +65,61 @@ class SamplerTest(unittest.TestCase):
         self.assertEqual(len(read_rows(path)), 2)
 
 
+MACMON_SAMPLE = {
+    "all_power": 41.2,
+    "sys_power": 63.0,
+    "gpu_power": 35.5,
+    "gpu_active_ratio": 0.97,
+    "temp": {"cpu_temp_avg": 51.0, "gpu_temp_avg": 63.5},
+    "memory": {"ram_usage": 70_000_000_000, "swap_usage": 0, "pressure_percent": 20, "pressure_level": 0},
+    "pcpu_cores": [{"active_ratio": 0.5, "core_id": 0}, {"active_ratio": 0.1, "core_id": 10}],
+    "fans": [{"name": "fan0", "rpm": 1500, "max_rpm": 3625}],
+    "timestamp": "2026-12-12T02:39:14+00:00",
+}
+
+
+class MacmonTest(unittest.TestCase):
+    def test_fields(self):
+        """Kept fields get flat names; anything not on the list is dropped."""
+        f = telemetry.macmon_fields(MACMON_SAMPLE)
+        self.assertEqual((f["gpu_power"], f["gpu_temp_c"], f["memory_pressure_pct"]), (35.5, 63.5, 20))
+        self.assertEqual(f["pcpu_core_active"], [0.5, 0.1])
+        self.assertEqual(f["fan_rpm"], [1500])
+        self.assertIsNone(f["ane_power"])
+        self.assertNotIn("timestamp", f)
+
+    def test_reads_a_stream_and_notes_an_early_exit(self):
+        """Every line becomes a row; a bad line is an error row; macmon exiting by itself is noted."""
+        script = f"import json, time\nprint(json.dumps({MACMON_SAMPLE!r}), flush=True)\nprint('not json', flush=True)\n"
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "macmon.jsonl"
+            with telemetry.MacmonSampler(path, command=[sys.executable, "-c", script]):
+                time.sleep(1.0)
+            rows = read_rows(path)
+        self.assertEqual(rows[0]["gpu_power"], 35.5)
+        self.assertIn("JSONDecodeError", rows[1]["error"])
+        self.assertIn("exited with code 0", rows[2]["error"])
+
+    def test_stop_ends_a_running_macmon(self):
+        """Stopping ends a macmon that would run forever, without logging that as an error."""
+        script = f"import json, time\nwhile True:\n    print(json.dumps({MACMON_SAMPLE!r}), flush=True)\n    time.sleep(0.05)\n"
+        with tempfile.TemporaryDirectory() as d:
+            s = telemetry.MacmonSampler(Path(d) / "m.jsonl", command=[sys.executable, "-c", script]).start()
+            time.sleep(0.5)
+            s.stop()
+            self.assertIsNotNone(s._proc.poll())
+            self.assertGreaterEqual(s.rows, 3)
+            self.assertFalse(any("error" in r for r in read_rows(Path(d) / "m.jsonl")))
+
+    def test_missing_macmon(self):
+        """A missing macmon gives one error row, no exception."""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "m.jsonl"
+            with telemetry.MacmonSampler(path, command=["/nonexistent/macmon"]):
+                pass
+            self.assertIn("did not start", read_rows(path)[0]["error"])
+
+
 class ProcessTest(unittest.TestCase):
     def test_cpu_seconds(self):
         """ps's CPU time formats: minutes:seconds (macOS), hours first, and a day count."""

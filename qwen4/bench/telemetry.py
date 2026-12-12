@@ -6,6 +6,8 @@ While a unit's requests are sent, samplers run in background threads. Each write
 
 Samplers
 --------
+    MacmonSampler   The whole machine, from macmon: power, temperatures, GPU and CPU activity, memory,
+                    disk, network and fans.
     ProcessSampler  Memory footprint and CPU use of named process trees, such as the test server.
 
 Telemetry must never stop a run: a sample that fails is written as a row with an ``error`` key, and
@@ -108,6 +110,116 @@ class Sampler:
             self._f.write(json.dumps(row) + "\n")
             self._f.flush()
             self.rows += 1
+
+
+# ---------------------------------------------------------------- the machine (macmon)
+
+
+class MacmonSampler(Sampler):
+    """The whole machine, sampled by macmon (installed with Homebrew; it needs no sudo).
+
+    Runs ``macmon pipe -i <ms>``, which prints one JSON sample per interval, each an average over that
+    interval. Each line is reduced to ``macmon_fields`` and written with ``t`` set to when it arrived.
+
+    If macmon can't start or exits early, one row with an ``error`` key is written and the sampler stops
+    quietly; the unit carries on without it.
+
+    Args:
+        path: The JSON Lines file to append rows to.
+        interval_s: Seconds per sample, at least 0.1.
+        command: The command to run instead of macmon. For tests.
+    """
+
+    def __init__(self, path: str | Path, interval_s: float = 1.0, command: list[str] | None = None):
+        super().__init__(path, interval_s)
+        self.command = command or ["macmon", "pipe", "-i", str(max(100, round(interval_s * 1000)))]
+        self._proc: subprocess.Popen | None = None
+
+    def start(self) -> MacmonSampler:
+        try:
+            self._proc = subprocess.Popen(self.command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        except OSError as e:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a") as f:
+                f.write(json.dumps({"t": time.time(), "error": f"macmon did not start: {e}"}) + "\n")
+            return self
+        return super().start()
+
+    def stop(self) -> None:
+        self._stop.set()  # first, so the reader doesn't report the exit below as macmon failing
+        if self._proc and self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+                self._proc.wait()
+        super().stop()
+        if self._proc and self._proc.stdout:
+            self._proc.stdout.close()
+
+    def _run(self) -> None:
+        """Read macmon's lines until it exits or the sampler stops."""
+        for line in self._proc.stdout:
+            if self._stop.is_set():
+                break
+            t = time.time()
+            try:
+                self._write({"t": t, **macmon_fields(json.loads(line))})
+            except Exception as e:  # noqa: BLE001
+                self._write({"t": t, "error": f"{type(e).__name__}: {e}"[:300]})
+        if not self._stop.is_set():
+            self._write({"t": time.time(), "error": f"macmon exited with code {self._proc.wait()}"})
+
+
+def macmon_fields(d: dict) -> dict:
+    """The fields kept from one macmon sample, with flat names.
+
+    Power is in watts. ``all_power`` is the chip (CPU + GPU + Neural Engine + RAM, as macmon measures it);
+    ``sys_power`` is the whole machine, from the power controller. Temperatures are in °C; macmon reports
+    None for one it can't read (the GPU's, when the GPU has been idle). Ratios are 0-1. Memory is in
+    bytes. Disk and network are bytes per second. Per-core CPU activity is a list in core order.
+    """
+    mem = d.get("memory") or {}
+    temp = d.get("temp") or {}
+    out = {k: d.get(k) for k in _MACMON_KEYS}
+    out.update(
+        cpu_temp_c=temp.get("cpu_temp_avg"),
+        gpu_temp_c=temp.get("gpu_temp_avg"),
+        ram_used_bytes=mem.get("ram_usage"),
+        swap_used_bytes=mem.get("swap_usage"),
+        memory_pressure_pct=mem.get("pressure_percent"),
+        memory_pressure_level=mem.get("pressure_level"),
+        ecpu_core_active=[c.get("active_ratio") for c in d.get("ecpu_cores") or []],
+        pcpu_core_active=[c.get("active_ratio") for c in d.get("pcpu_cores") or []],
+        fan_rpm=[f.get("rpm") for f in d.get("fans") or []],
+    )
+    return out
+
+
+_MACMON_KEYS = (
+    "all_power",
+    "sys_power",
+    "cpu_power",
+    "gpu_power",
+    "ane_power",
+    "ram_power",
+    "gpu_ram_power",
+    "gpu_active_ratio",
+    "gpu_freq_mhz",
+    "gpu_mem_in_use",
+    "gpu_mem_alloc",
+    "cpu_active_ratio",
+    "ecpu_active_ratio",
+    "pcpu_active_ratio",
+    "ecpu_freq_mhz",
+    "pcpu_freq_mhz",
+    "disk_read",
+    "disk_write",
+    "net_in",
+    "net_out",
+)
+"""Top-level macmon fields kept as they are."""
 
 
 # ---------------------------------------------------------------- processes
