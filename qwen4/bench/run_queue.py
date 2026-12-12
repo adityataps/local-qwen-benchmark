@@ -118,17 +118,27 @@ def parse(text: str) -> list[Entry]:
     return out
 
 
+DROPPED = {
+    "mtplx-off": (
+        "dropped 2026-12-12: in the smoke run its hermes-c4-high cell reached 100 GB server memory and 91% "
+        "memory pressure, and swap grew by ~5 GB. Sustained swapping would skew every later unit. omlx-off "
+        "stays as the speculation-off baseline (54 GB, 40% pressure, no new swap)."
+    ),
+}
+"""Configs left out of the full run, with the reason. They keep their notebooks and can still be queued."""
+
+
 def default_queue() -> list[Entry]:
     """The full run's order: repetition 1 of every config, then 2, then 3 (design doc, section 5).
 
     Within a repetition each config's phases run back to back. The 0.8.5 spot check runs at the end of
-    repetition 1 only.
+    repetition 1 only. Configs in ``DROPPED`` are left out.
     """
     return [
         Entry(f"notebooks/{config}/{phase}.ipynb", rep)
         for rep in units.REPETITIONS
         for config in servers.CONFIGS
-        if rep in units.reps_for(config)
+        if config not in DROPPED and rep in units.reps_for(config)
         for phase in units.phases_for(config)
     ]
 
@@ -136,6 +146,7 @@ def default_queue() -> list[Entry]:
 def write_queue(path: Path = QUEUE) -> None:
     """Write ``default_queue()`` to ``path``, with a header comment."""
     head = "# The full run, in order. One notebook run per line. See bench/run_queue.py.\n"
+    head += "".join(f"# Left out: {c}, {why}\n" for c, why in DROPPED.items())
     path.write_text(head + "".join(e.line() + "\n" for e in default_queue()))
 
 

@@ -52,17 +52,20 @@ class QueueTest(unittest.TestCase):
                 run_queue.parse(bad)
 
     def test_default_queue_order(self):
-        """Repetition-major; each config's phases together; the spot check once, at the end of rep 1."""
+        """Repetition-major; each config's phases together; the spot check once, at the end of rep 1; dropped
+        configs left out."""
         q = run_queue.default_queue()
-        self.assertEqual(len(q), 7 * 3 * 3 + 2)
+        self.assertEqual(len(q), 6 * 3 * 3 + 2)
+        self.assertNotIn("mtplx-off", {e.config for e in q})
         self.assertEqual([e.rep for e in q], sorted(e.rep for e in q))
         self.assertEqual([e.name for e in q[:3]], ["omlx-off/prefill/r1", "omlx-off/decode/r1", "omlx-off/agent/r1"])
         spot = [e.name for e in q if e.config == "omlx085-lmtp"]
         self.assertEqual(spot, ["omlx085-lmtp/decode/r1", "omlx085-lmtp/agent/r1"])
-        self.assertEqual(q[22].name, "omlx085-lmtp/agent/r1")
+        self.assertEqual(q[19].name, "omlx085-lmtp/agent/r1")
         f = self.dir / "queue.txt"
         run_queue.write_queue(f)
         self.assertEqual(run_queue.parse(f.read_text()), q)
+        self.assertIn("# Left out: mtplx-off, dropped 2026-12-12", f.read_text())
 
     def test_estimate_and_dry_run(self):
         """Unfinished units plus a server start per unfinished line; the dry run prints totals and runs nothing."""

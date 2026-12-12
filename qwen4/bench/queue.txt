@@ -1,4 +1,5 @@
 # The full run, in order. One notebook run per line. See bench/run_queue.py.
+# Left out: mtplx-off, dropped 2026-12-12: in the smoke run its hermes-c4-high cell reached 100 GB server memory and 91% memory pressure, and swap grew by ~5 GB. Sustained swapping would skew every later unit. omlx-off stays as the speculation-off baseline (54 GB, 40% pressure, no new swap).
 notebooks/omlx-off/prefill.ipynb rep=1
 notebooks/omlx-off/decode.ipynb rep=1
 notebooks/omlx-off/agent.ipynb rep=1
@@ -8,9 +9,6 @@ notebooks/omlx-lmtp/agent.ipynb rep=1
 notebooks/omlx-dflash/prefill.ipynb rep=1
 notebooks/omlx-dflash/decode.ipynb rep=1
 notebooks/omlx-dflash/agent.ipynb rep=1
-notebooks/mtplx-off/prefill.ipynb rep=1
-notebooks/mtplx-off/decode.ipynb rep=1
-notebooks/mtplx-off/agent.ipynb rep=1
 notebooks/mtplx-mtp/prefill.ipynb rep=1
 notebooks/mtplx-mtp/decode.ipynb rep=1
 notebooks/mtplx-mtp/agent.ipynb rep=1
@@ -31,9 +29,6 @@ notebooks/omlx-lmtp/agent.ipynb rep=2
 notebooks/omlx-dflash/prefill.ipynb rep=2
 notebooks/omlx-dflash/decode.ipynb rep=2
 notebooks/omlx-dflash/agent.ipynb rep=2
-notebooks/mtplx-off/prefill.ipynb rep=2
-notebooks/mtplx-off/decode.ipynb rep=2
-notebooks/mtplx-off/agent.ipynb rep=2
 notebooks/mtplx-mtp/prefill.ipynb rep=2
 notebooks/mtplx-mtp/decode.ipynb rep=2
 notebooks/mtplx-mtp/agent.ipynb rep=2
@@ -52,9 +47,6 @@ notebooks/omlx-lmtp/agent.ipynb rep=3
 notebooks/omlx-dflash/prefill.ipynb rep=3
 notebooks/omlx-dflash/decode.ipynb rep=3
 notebooks/omlx-dflash/agent.ipynb rep=3
-notebooks/mtplx-off/prefill.ipynb rep=3
-notebooks/mtplx-off/decode.ipynb rep=3
-notebooks/mtplx-off/agent.ipynb rep=3
 notebooks/mtplx-mtp/prefill.ipynb rep=3
 notebooks/mtplx-mtp/decode.ipynb rep=3
 notebooks/mtplx-mtp/agent.ipynb rep=3

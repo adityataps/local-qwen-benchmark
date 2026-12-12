@@ -20,7 +20,7 @@ and we accept that as part of each runtime's package.
 | 1 | `omlx-off` | oMLX 0.8.6rc1 | none | continuous batching |
 | 2 | `omlx-lmtp` | oMLX 0.8.6rc1 | Lightning MTP | continuous batching, speculation in the batch |
 | 3 | `omlx-dflash` | oMLX 0.8.6rc1 | DFlash2 | continuous batching, "concurrent rows" (rc1 docs) |
-| 4 | `mtplx-off` | MTPLX 3.0.0 | none (`--speculation off --no-mtp`) | `--scheduler-mode ar_batch` |
+| 4 | ~~`mtplx-off`~~ (dropped, see below) | MTPLX 3.0.0 | none (`--speculation off --no-mtp`) | `--scheduler-mode ar_batch` |
 | 5 | `mtplx-mtp` | MTPLX 3.0.0 | MTP head (`--speculation mtp`) | default scheduler (batches with speculation, probe 2026-12-11) |
 | 6 | `mtplx-dflash` | MTPLX 3.0.0 | DFlash2 (`--speculation block-drafter`) | default scheduler |
 | 7 | `ollama-mtp` | Ollama 0.40.22 | MTP head (always on) | `OLLAMA_NUM_PARALLEL=4` |
@@ -35,6 +35,11 @@ Both DFlash2 configs use the identical drafter file (`RadixArk/Qwen4-35B-A3B-Dfl
 `model.safetensors` sha256 `50dd263e…`), the copy already on disk in MTPLX's pack.
 
 **Left out, and why:**
+- **`mtplx-off`, dropped after the smoke run (2026-12-12).**
+  - **What happened:** its `hermes-c4-high` cell reached 100 GB server memory and 91% memory pressure, and swap grew by about 5 GB.
+  - **Why that rules it out:** sustained swapping would skew its own numbers and every unit after it. The two MTPLX speculation configs peaked at about 68 GB and 52% pressure.
+  - **The baseline that stays:** `omlx-off` (54 GB, 40% pressure, no new swap).
+  - **What's kept:** the config and its notebooks, so it can still be queued by hand. `run_queue.DROPPED` holds the reason, and `bench/queue.txt` repeats it.
 - **Ollama with speculation off.** `draft_num_predict: 0` (per request or as a Modelfile `PARAMETER`) does
   not disable Qwen4's built-in MTP head in 0.40.22. The server applies it only to separate draft models, and
   the MLX runner's depth controller drafts regardless. The only switch is a request that asks for logprobs
@@ -245,7 +250,7 @@ is reachable from the local network.
 | Server start and stop | ~3 min |
 | **Total** | **~65–85 min** |
 
-7 configs × 3 repetitions ≈ **23–30 h**, plus ~1 h for the 0.8.5 spot check. MTPLX's long-context
+7 configs × 3 repetitions ≈ **23–30 h**, plus ~1 h for the 0.8.5 spot check. After the smoke run and the `mtplx-off` drop, 6 configs: about **26 h** (`run_queue --dry-run`). MTPLX's long-context
 concurrency could push this up: on Dec 11 its 4-at-once cells with real prompts were 3–7× slower than
 oMLX's. Each repetition stands alone, so the run can be split across nights.
 
@@ -263,3 +268,6 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
   fresh caches. Starts measured 2–24 s.
 - 2026-12-12: oMLX DFlash batches for Qwen4 (an earlier reading said it couldn't). How much speculation
   runs when requests are batched is measured per cell (section 2.1).
+- 2026-12-12: `mtplx-off` dropped from the full run after the smoke run: 100 GB and 91% memory pressure on
+  `hermes-c4-high`, with swap growing (section 2). `omlx-off` stays as the baseline. Full run: 56 notebook
+  runs, about 26 h.

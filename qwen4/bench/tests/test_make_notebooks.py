@@ -17,13 +17,15 @@ from bench import make_notebooks, run_queue  # noqa: E402
 
 class NotebooksTest(unittest.TestCase):
     def test_every_queued_notebook_is_written(self):
-        """One notebook per config and phase, matching the queue, with its config cell and no outputs."""
+        """One notebook per config and phase (dropped configs included), with its config cell and no outputs."""
         d = Path(tempfile.mkdtemp())
         try:
             paths = make_notebooks.write_all(d)
             self.assertEqual(len(paths), 23)
             queued = {e.notebook.removeprefix("notebooks/") for e in run_queue.default_queue()}
-            self.assertEqual({str(p.relative_to(d)) for p in paths}, queued)
+            written = {str(p.relative_to(d)) for p in paths}
+            self.assertLessEqual(queued, written)
+            self.assertEqual({w.split("/")[0] for w in written - queued}, set(run_queue.DROPPED))
             nb = json.loads((d / "mtplx-dflash/agent.ipynb").read_text())
             code = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
             self.assertEqual(code[0], 'CONFIG = "mtplx-dflash"\nPHASE = "agent"')
