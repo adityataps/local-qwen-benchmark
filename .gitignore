@@ -37,4 +37,4 @@ qwen3.8-archive/local/
 .DS_Store
 
 # Phase 5: fixtures include a copy of the oMLX source and the answer key; rebuild with phase5/make_fixtures.py
-qwen4/phase5/fixtures/
+qwen4-v1-archive/phase5/fixtures/
