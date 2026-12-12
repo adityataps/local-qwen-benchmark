@@ -182,7 +182,9 @@ qwen4/bench/queue.txt     the notebooks to run, in order
 - **Progress:** `runs/v2/status.json`, shown live in a terminal tab and by a notebook cell. It gives the
   current notebook and unit, units done out of the total, the elapsed time and an estimate of the time left.
 - **Order:** repetition 1 of every config, then repetition 2, then repetition 3, so stopping early still
-  leaves a full comparison. Within a repetition, configs are grouped so each server starts once.
+  leaves a full comparison. Within a repetition, each config's three notebooks run back to back. Each
+  notebook starts its own server, so every phase gets fresh caches (section 3.1); a start took 2–24 s on
+  2026-12-12.
 - **Repetitions: 3.** The spot check `omlx085-lmtp` runs phases B and C once, against rc1's
   `omlx-lmtp`.
 
@@ -257,5 +259,7 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
   (section 3C).
 - 2026-12-12: server settings: request limit 4, full-precision KV (Ollama f16), fresh caches deleted after
   each notebook, short warm-up (section 4).
+- 2026-12-12: one server start per notebook (not per config and repetition), so each phase starts with
+  fresh caches. Starts measured 2–24 s.
 - 2026-12-12: oMLX DFlash batches for Qwen4 (an earlier reading said it couldn't). How much speculation
   runs when requests are batched is measured per cell (section 2.1).
