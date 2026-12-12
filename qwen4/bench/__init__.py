@@ -15,12 +15,13 @@ Read the modules in this order. Each one only uses the ones above it.
                   builds the exact requests each cell sends.
     drive         Sends a cell's requests at the cell's concurrency: batches for prefill and decode,
                   ordered conversations for the agent-shaped test.
+    telemetry     Background samplers for the machine (macmon), the server process and the runtime's
+                  status endpoint; speculation stats per cell; summaries. Independent of the three above.
     build_inputs  A one-time script that builds the prefill and decode prompts. Not imported by the
                   others.
 
-Still to come: ``telemetry`` (power, temperature, memory, speculation stats), ``servers`` (start and stop
-each runtime config), ``units`` and ``run_queue`` (resumable units, the notebook queue and the dry run),
-and the dashboard.
+Still to come: ``servers`` (start and stop each runtime config), ``units`` and ``run_queue`` (resumable
+units, the notebook queue and the dry run), and the dashboard.
 
 How the pieces fit
 ------------------

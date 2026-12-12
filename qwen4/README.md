@@ -29,7 +29,7 @@ All commands run from this folder (`qwen4/`).
 | [`ops/`](ops/) | `ops.sh`: take production down for a test window and bring it back. `cutover.sh`: apply or roll back a production runtime switch |
 | [`docs/`](docs/) | The v2 design doc |
 
-Still to come: telemetry, server control, the unit runner and queue, the notebooks, and a status and results dashboard (Flask and React) on the local network.
+Still to come: server control, the unit runner and queue, the notebooks, and a status and results dashboard (Flask and React) on the local network.
 
 ## Running
 
