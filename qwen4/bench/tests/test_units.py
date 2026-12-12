@@ -90,6 +90,13 @@ class UnitsTest(unittest.TestCase):
         info = json.loads((Path(out["server"]) / "server.json").read_text())
         self.assertTrue(info["caches_deleted"])
 
+        table = units.phase_table("fake", "decode", 1)
+        self.assertEqual([(r["cell"], r["ok"]) for r in table], [("c1-high", "4/4"), ("c2-high", "4/4")])
+        text = units.format_table(table)
+        self.assertIn("decode tok/s", text)
+        self.assertEqual(len(text.splitlines()), 4)  # heading, rule, two rows
+        self.assertEqual(units.format_table([]), "(no finished units)")
+
         again = units.run_phase("fake", "decode", 1, cells=["c1-high", "c2-high"], quiet_production=False)
         self.assertEqual((again["done"], len(again["skipped"]), again["server"]), ([], 2, None))
 

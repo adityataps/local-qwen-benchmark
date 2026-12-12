@@ -485,3 +485,67 @@ def estimate_s(unit: Unit, measured: dict[str, float] | None = None) -> float:
     if not same:
         same = [s for k, s in measured.items() if k.split("/")[1:3] == [unit.phase, unit.cell.name]]
     return statistics.fmean(same) if same else ESTIMATE_S[unit.phase]
+
+
+# ---------------------------------------------------------------- the notebook's table
+
+TABLE_COLUMNS = (
+    ("cell", "cell", "{}"),
+    ("ok", "ok", "{}"),
+    ("ttft_s", "TTFT s", "{:.2f}"),
+    ("ttft_visible_s", "answer s", "{:.2f}"),
+    ("decode_tps", "decode tok/s", "{:.1f}"),
+    ("completion_tps", "total tok/s", "{:.1f}"),
+    ("prefill_tps", "prefill tok/s", "{:.0f}"),
+    ("tokens_per_step", "tok/step", "{:.2f}"),
+    ("sys_w_mean", "system W", "{:.0f}"),
+    ("gpu_temp_c_max", "GPU °C max", "{:.0f}"),
+    ("footprint_gb", "server GB", "{:.1f}"),
+)
+"""The table's columns: summary row key, heading, format."""
+
+
+def phase_table(config: str, phase: str, rep: int, cells: list[str] | None = None) -> list[dict]:
+    """One row per finished unit of a phase, from the committed summaries. Medians per request.
+
+    Keys: cell, ok (``"ok/measured"``), ttft_s, ttft_visible_s, decode_tps (medians), completion_tps and
+    prefill_tps (totals for the unit), tokens_per_step (the runtime's speculation), sys_w_mean,
+    gpu_temp_c_max, footprint_gb (the server's peak memory). Units not finished yet are left out.
+    """
+    rows = []
+    for u in units(config, phase, rep, cells):
+        if not u.summary_path.exists():
+            continue
+        s = json.loads(u.summary_path.read_text())
+        spec = next((v for v in (s.get("spec") or {}).values() if isinstance(v, dict) and "tokens_per_step" in v), {})
+        fp = ((s.get("process") or {}).get("server") or {}).get("footprint_bytes_max")
+        rows.append(
+            {
+                "cell": u.cell.name,
+                "ok": f"{s['counts']['ok']}/{s['counts']['measured']}",
+                **{k: s["latency"][k]["median"] for k in ("ttft_s", "ttft_visible_s", "decode_tps")},
+                "completion_tps": s["totals"].get("completion_tps"),
+                "prefill_tps": s["totals"].get("prefill_tps"),
+                "tokens_per_step": spec.get("tokens_per_step"),
+                "sys_w_mean": s["machine"].get("sys_w_mean"),
+                "gpu_temp_c_max": s["machine"].get("gpu_temp_c_max"),
+                "footprint_gb": fp / 1e9 if fp else None,
+            }
+        )
+    return rows
+
+
+def format_table(rows: list[dict]) -> str:
+    """``phase_table`` rows as a plain text table. Missing values show as ``-``."""
+    if not rows:
+        return "(no finished units)"
+    cells = [[h for _, h, _ in TABLE_COLUMNS]]
+    for r in rows:
+        cells.append([f.format(r[k]) if r.get(k) is not None else "-" for k, _, f in TABLE_COLUMNS])
+    widths = [max(len(row[i]) for row in cells) for i in range(len(TABLE_COLUMNS))]
+    lines = [
+        "  ".join(c.rjust(w) if i else c.ljust(w) for i, (c, w) in enumerate(zip(row, widths, strict=True)))
+        for row in cells
+    ]
+    lines.insert(1, "  ".join("-" * w for w in widths))
+    return "\n".join(lines)

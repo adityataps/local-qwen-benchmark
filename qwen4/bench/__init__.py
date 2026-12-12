@@ -23,10 +23,11 @@ Read the modules in this order. Each one only uses the ones above it.
                   files, its done marker and its committed summary. run_phase is one notebook's work.
     run_queue     Runs bench/queue.txt's notebooks in order with nbconvert: skips finished ones, stops
                   on runs/v2/STOP, writes runs/v2/status.json. --dry-run lists and checks everything.
+    make_notebooks  Writes the 23 phase notebooks (notebooks/<config>/<phase>.ipynb) from one template.
     build_inputs  A one-time script that builds the prefill and decode prompts. Not imported by the
                   others.
 
-Still to come: the notebooks and the dashboard.
+Still to come: the dashboard and analysis.ipynb.
 
 How the pieces fit
 ------------------
