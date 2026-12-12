@@ -15,7 +15,7 @@ Start with the design: [`docs/Qwen4 - Benchmark v2 Design.md`](docs/Qwen4%20-%20
 | 7 | `ollama-mtp` | Ollama 0.40.22 with its built-in MTP drafting, 4 parallel slots |
 | S | `omlx085-lmtp` | oMLX 0.8.5 Lightning MTP: a spot check against the version production runs |
 
-Ollama with speculation off is left out: it can't be turned off cleanly in 0.40.22. The design doc explains this and the other configs left out.
+Ollama with speculation off is left out: it can't be turned off cleanly in 0.40.22. The design doc explains this and the other configs left out. Section 2.1 of the design doc explains how oMLX's speculation (Lightning MTP and DFlash) behaves when requests are batched, which matters for reading its results at 2 and 4 requests at once.
 
 ## Layout
 
