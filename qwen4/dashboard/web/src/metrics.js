@@ -107,3 +107,41 @@ export function cellOrder(a, b) {
   }
   return 0;
 }
+
+// ---------------------------------------------------------------- series styles and cell parsing
+
+/**
+ * Color by provider (the first three categorical slots, which validate as all-pairs in light and dark),
+ * dash and marker by speculation mode, so a line's identity never rests on color alone.
+ */
+const PROVIDER_COLOR = { omlx: "var(--provider-omlx)", mtplx: "var(--provider-mtplx)", ollama: "var(--provider-ollama)" };
+const VARIANT_STYLE = {
+  off: { dash: "2 4", marker: "circle" },
+  lmtp: { dash: "", marker: "square" },
+  mtp: { dash: "", marker: "square" },
+  dflash: { dash: "8 4", marker: "triangle" },
+};
+
+/** The provider part of a config name: "omlx", "mtplx" or "ollama" (omlx085-* counts as omlx). */
+export function provider(config) {
+  return config.startsWith("omlx") ? "omlx" : config.split("-")[0];
+}
+
+/** {color, dash, marker} for a config's line. The 0.8.5 spot check gets a dash-dot line and a diamond. */
+export function seriesStyle(config) {
+  const variant = config.split("-").slice(1).join("-");
+  const base = config.startsWith("omlx085") ? { dash: "6 3 1 3", marker: "diamond" } : VARIANT_STYLE[variant] || { dash: "", marker: "circle" };
+  return { color: PROVIDER_COLOR[provider(config)] || "var(--ink-2)", ...base };
+}
+
+/** A cell name's parts: "25K-c2" → {size: "25K", conc: 2}; "hermes-c4-high" → {env: "hermes", conc: 4, think: "high"}. */
+export function parseCell(cell) {
+  const out = {};
+  for (const part of String(cell).split("-")) {
+    if (/^\d+K$/.test(part)) out.size = part;
+    else if (/^c\d+$/.test(part)) out.conc = +part.slice(1);
+    else if (part === "high" || part === "off") out.think = part;
+    else out.env = part;
+  }
+  return out;
+}

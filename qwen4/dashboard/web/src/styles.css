@@ -18,6 +18,9 @@
   --serious: #f18a59;
   --critical: #dc3c3d;
   --info: #257de0;
+  --provider-omlx: #257de0;
+  --provider-mtplx: #f47230;
+  --provider-ollama: #00b894;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -33,6 +36,9 @@
     --series-on: #6aabf1;
     --good-text: #53c556;
     --info: #338ced;
+    --provider-omlx: #338ced;
+    --provider-mtplx: #e76624;
+    --provider-ollama: #00a888;
   }
 }
 
@@ -223,33 +229,16 @@ svg {
   height: auto;
   overflow: visible;
 }
-svg.bars {
-  max-width: 760px;
-}
-.bars .label,
-.bars .value,
 .tick {
   fill: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-.bars .value {
-  fill: var(--ink);
-}
-.bar {
-  fill: var(--series);
-}
-.bar.on {
-  fill: var(--series-on);
 }
 .hit {
   fill: transparent;
 }
 g:focus {
   outline: none;
-}
-g:focus .bar {
-  fill: var(--series-on);
 }
 .axis {
   stroke: var(--axis);
@@ -336,4 +325,48 @@ th {
 summary {
   cursor: pointer;
   color: var(--ink-2);
+}
+
+/* series chart */
+.series-chart {
+  max-width: 900px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 4px 0 6px;
+}
+.legend-item {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.legend-item.off {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+.legend-note {
+  margin: 0 0 4px;
+}
+.tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.tip-row strong {
+  font-size: 13px;
+  min-width: 3.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+svg.key {
+  width: 28px;
+  height: 12px;
+  flex: none;
+  display: inline-block;
 }

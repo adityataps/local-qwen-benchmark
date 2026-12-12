@@ -5,10 +5,10 @@
 //   only=status|results          show just the run sections (status, live, queue) or just the results
 //   phase=, cell=, metric=       the results view's starting picks (metric by key, see metrics.js)
 //   smoke=1|0                    start with or without the smoke run's results
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { usePoll } from "./api.js";
-import { BarChart, LineChart } from "./charts.jsx";
-import { CONFIG_ORDER, PHASES, cellOrder, duration, fmt, median, metricsFor, num } from "./metrics.js";
+import { LineChart, SeriesChart } from "./charts.jsx";
+import { CONFIG_ORDER, PHASES, cellOrder, duration, fmt, median, metricsFor, num, parseCell, seriesStyle } from "./metrics.js";
 
 const PARAMS = new URLSearchParams(window.location.search);
 
@@ -216,6 +216,15 @@ function Queue({ q }) {
   );
 }
 
+/** What the x axis is per phase, and which cell parts are picked with filters instead. */
+const AXES = {
+  prefill: { x: "size", title: "prompt size (tokens)", filters: ["conc"] },
+  decode: { x: "conc", title: "concurrent requests", filters: ["think"] },
+  agent: { x: "conc", title: "concurrent conversations", filters: ["env", "think"] },
+};
+const FILTER_LABEL = { conc: (v) => `${v} at once`, think: (v) => `thinking ${v}`, env: (v) => v };
+const sizeK = (s) => parseInt(s, 10);
+
 function Results({ summaries }) {
   const hasFull = summaries.some((s) => s.unit.rep > 0);
   const [smoke, setSmoke] = useState(PARAMS.has("smoke") ? PARAMS.get("smoke") === "1" : null);
@@ -225,27 +234,39 @@ function Results({ summaries }) {
   const metrics = metricsFor(phase);
   const [metricKey, setMetricKey] = useState(PARAMS.get("metric"));
   const metric = metrics.find((m) => m.key === metricKey) || metrics[0];
-  const cells = useMemo(() => [...new Set(pool.filter((s) => s.unit.phase === phase).map((s) => s.unit.cell))].sort(cellOrder), [pool, phase]);
-  const [cellPick, setCell] = useState(PARAMS.get("cell"));
-  const cell = cells.includes(cellPick) ? cellPick : cells[0];
-
-  const byConfig = (c, m) => {
-    const ss = pool.filter((s) => s.unit.phase === phase && s.unit.cell === c);
-    const out = {};
-    for (const s of ss) (out[s.unit.config] ||= []).push(m.get(s));
+  // Filters start from the URL: a cell= (as the screenshots use) or conc=, think=, env=.
+  const [picks, setPicks] = useState(() => {
+    const fromCell = PARAMS.get("cell") ? parseCell(PARAMS.get("cell")) : {};
+    const out = { ...fromCell };
+    for (const k of ["conc", "think", "env"]) if (PARAMS.get(k)) out[k] = k === "conc" ? +PARAMS.get(k) : PARAMS.get(k);
     return out;
-  };
-  const configs = (groups) => CONFIG_ORDER.filter((c) => c in groups).concat(Object.keys(groups).filter((c) => !CONFIG_ORDER.includes(c)));
-  const groups = cell ? byConfig(cell, metric) : {};
-  const rows = configs(groups).map((c) => {
-    const vals = groups[c];
-    const okVals = vals.filter((v) => num(v) !== null);
-    return {
-      label: c,
-      value: median(vals),
-      detail: okVals.length > 1 ? `${okVals.length} repetitions: ${okVals.map((v) => fmt(v, metric.digits)).join(", ")}` : null,
-    };
   });
+  const axis = AXES[phase];
+  const phasePool = pool.filter((s) => s.unit.phase === phase).map((s) => ({ s, c: parseCell(s.unit.cell) }));
+
+  // Each filter's options, and its value: the pick if that option exists, else the first option.
+  const options = {};
+  const chosen = {};
+  for (const f of axis.filters) {
+    options[f] = [...new Set(phasePool.map((r) => r.c[f]))].filter((v) => v !== undefined).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    if (f === "think") options[f].sort((a) => (a === "high" ? -1 : 1));
+    chosen[f] = options[f].includes(picks[f]) ? picks[f] : options[f][0];
+  }
+  const rowsIn = phasePool.filter((r) => axis.filters.every((f) => r.c[f] === chosen[f]));
+  const xVals = [...new Set(rowsIn.map((r) => r.c[axis.x]))].sort((a, b) => (axis.x === "size" ? sizeK(a) - sizeK(b) : a - b));
+  const xs = xVals.map((v) => ({ key: String(v), label: String(v) }));
+  const byConfig = {};
+  for (const { s, c } of rowsIn) ((byConfig[s.unit.config] ||= {})[String(c[axis.x])] ||= []).push(metric.get(s));
+  const configs = CONFIG_ORDER.filter((c) => c in byConfig).concat(Object.keys(byConfig).filter((c) => !CONFIG_ORDER.includes(c)));
+  const series = configs.map((c) => {
+    const points = {};
+    for (const [x, vals] of Object.entries(byConfig[c])) {
+      const ok = vals.filter((v) => num(v) !== null);
+      points[x] = { v: median(vals), detail: ok.length > 1 ? `${ok.length} reps: ${ok.map((v) => fmt(v, metric.digits)).join(", ")}` : null };
+    }
+    return { name: c, style: seriesStyle(c), points };
+  });
+  const filterText = axis.filters.map((f) => FILTER_LABEL[f](chosen[f])).join(", ");
 
   return (
     <section className="card">
@@ -263,11 +284,15 @@ function Results({ summaries }) {
             </button>
           ))}
         </div>
-        <select value={cell || ""} onChange={(e) => setCell(e.target.value)} aria-label="cell">
-          {cells.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
+        {axis.filters.map((f) => (
+          <div key={f} className="seg" role="group" aria-label={f}>
+            {options[f].map((v) => (
+              <button key={v} className={v === chosen[f] ? "on" : ""} onClick={() => setPicks({ ...picks, [f]: v })}>
+                {FILTER_LABEL[f](v)}
+              </button>
+            ))}
+          </div>
+        ))}
         <select value={metric.key} onChange={(e) => setMetricKey(e.target.value)} aria-label="metric">
           {metrics.map((m) => (
             <option key={m.key} value={m.key}>
@@ -276,16 +301,17 @@ function Results({ summaries }) {
           ))}
         </select>
       </div>
-      {!cell ? (
+      {!xs.length ? (
         <p className="muted">No {showSmoke ? "smoke" : "full-run"} results for this phase yet.</p>
       ) : (
         <>
           <h3>
             {metric.label}
-            {metric.unit && `, ${metric.unit}`} · {phase} {cell}
+            {metric.unit && `, ${metric.unit}`} · {phase}, {filterText}
             <span className="muted small"> ({metric.better} is better{showSmoke ? "; smoke run, one sample" : "; median of repetitions"})</span>
           </h3>
-          <BarChart rows={rows} digits={metric.digits} unit={metric.unit} />
+          <p className="muted small legend-note">Color: provider (oMLX, MTPLX, Ollama). Line and marker: speculation (dotted ● off, solid ■ MTP, dashed ▲ DFlash, dash-dot ◆ oMLX 0.8.5).</p>
+          <SeriesChart xs={xs} series={series} xTitle={axis.title} unit={metric.unit} digits={metric.digits} />
           <ResultTable pool={pool} phase={phase} metrics={metrics} />
         </>
       )}

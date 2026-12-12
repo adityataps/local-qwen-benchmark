@@ -1,82 +1,11 @@
-// Two hand-drawn SVG charts, no chart library:
-//   BarChart   one value per config, horizontal bars (config names are long), value labels at the bar end
-//   LineChart  one live series over time, with a crosshair tooltip
-// Both use a single series color, so no legend: the bar labels and the chart title carry identity.
+// Hand-drawn SVG charts, no chart library:
+//   LineChart       one live series over time, with a crosshair tooltip (single color, no legend)
+//   SeriesChart     one line per config across a few x positions (concurrency or prompt size), colored by
+//                   provider, with dash and marker by speculation mode, a legend that toggles lines, and
+//                   a crosshair tooltip listing every line at that x
 // All text goes in as React children (escaped), never as HTML.
 import { useRef, useState } from "react";
 import { fmt, num } from "./metrics.js";
-
-const BAR_H = 22;
-const GAP = 8;
-const LABEL_W = 120;
-const VALUE_W = 64;
-
-/**
- * Horizontal bars, one per row.
- * @param {{rows: {label: string, value: number|null, detail?: string}[], digits: number, unit: string}} props
- */
-export function BarChart({ rows, digits, unit }) {
-  const [hover, setHover] = useState(null);
-  const width = 640;
-  const plotW = width - LABEL_W - VALUE_W;
-  const max = Math.max(0, ...rows.map((r) => num(r.value) ?? 0)) || 1;
-  const height = rows.length * (BAR_H + GAP) + GAP;
-  const barW = (value) => (num(value) === null ? 0 : Math.max(2, (num(value) / max) * plotW));
-  return (
-    <div className="chart">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="bar chart" className="bars">
-        <line x1={LABEL_W} x2={LABEL_W} y1={0} y2={height} className="axis" />
-        {rows.map((r, i) => {
-          const y = GAP + i * (BAR_H + GAP);
-          const v = num(r.value);
-          const w = barW(v);
-          const on = hover === i;
-          return (
-            <g
-              key={r.label}
-              tabIndex={0}
-              onPointerEnter={() => setHover(i)}
-              onPointerLeave={() => setHover(null)}
-              onFocus={() => setHover(i)}
-              onBlur={() => setHover(null)}
-            >
-              <rect x={0} y={y - GAP / 2} width={width} height={BAR_H + GAP} className="hit" />
-              <text x={LABEL_W - 8} y={y + BAR_H / 2} className="label" textAnchor="end" dominantBaseline="central">
-                {r.label}
-              </text>
-              {v !== null && (
-                <path
-                  d={`M${LABEL_W},${y} h${w - 4} a4,4 0 0 1 4,4 v${BAR_H - 8} a4,4 0 0 1 -4,4 h${-(w - 4)} z`}
-                  className={on ? "bar on" : "bar"}
-                />
-              )}
-              <text x={LABEL_W + w + 6} y={y + BAR_H / 2} className="value" dominantBaseline="central">
-                {v === null ? "no data" : fmt(v, digits)}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      {hover !== null && rows[hover] && (
-        <div
-          className="tip"
-          style={{
-            // percentages of the drawing, so the tip stays on its bar at any width
-            top: `${((GAP + hover * (BAR_H + GAP) + BAR_H / 2) / height) * 100}%`,
-            left: `${((LABEL_W + barW(rows[hover].value) + VALUE_W) / width) * 100}%`,
-            transform: "translateY(-50%)",
-          }}
-        >
-          <strong>
-            {fmt(rows[hover].value, digits)} {unit}
-          </strong>
-          <span>{rows[hover].label}</span>
-          {rows[hover].detail && <span className="muted">{rows[hover].detail}</span>}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * One series over time, with min and max on the y axis and a crosshair.
@@ -158,6 +87,178 @@ export function LineChart({ points, title, unit, digits, max: fixedMax }) {
             {fmt(h.v, digits)} {unit}
           </strong>
           <span className="muted">{Math.round(t1 - h.t)} s ago</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Marker shapes, centered on (0, 0), about 8 px across. */
+const MARKERS = {
+  circle: <circle r={4} />,
+  square: <rect x={-3.6} y={-3.6} width={7.2} height={7.2} rx={1} />,
+  triangle: <path d="M0,-4.8 L4.4,3.4 L-4.4,3.4 Z" />,
+  diamond: <path d="M0,-5 L5,0 L0,5 L-5,0 Z" />,
+};
+
+/** A short key for a series: its stroke, dash and marker, as in the chart. */
+function Key({ style }) {
+  return (
+    <svg width={28} height={12} viewBox="0 0 28 12" className="key" aria-hidden="true">
+      <line x1={1} x2={27} y1={6} y2={6} stroke={style.color} strokeWidth={2} strokeDasharray={style.dash} />
+      <g transform="translate(14,6)" fill={style.color} stroke="var(--surface)" strokeWidth={1.5}>
+        {MARKERS[style.marker]}
+      </g>
+    </svg>
+  );
+}
+
+/** "Nice" axis maximum and step, for about 4 gridlines. */
+function niceScale(max) {
+  if (!(max > 0)) return { top: 1, step: 0.25 };
+  const raw = max / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  return { top: Math.ceil(max / step) * step, step };
+}
+
+/**
+ * One line per series across categorical x positions.
+ * @param {{
+ *   xs: {key: string, label: string}[],
+ *   series: {name: string, style: {color: string, dash: string, marker: string}, points: Object<string, {v: number|null, detail?: string}>}[],
+ *   xTitle: string, unit: string, digits: number,
+ * }} props
+ */
+export function SeriesChart({ xs, series, xTitle, unit, digits }) {
+  const ref = useRef(null);
+  const [hover, setHover] = useState(null);
+  const [hidden, setHidden] = useState(() => new Set());
+  const width = 760;
+  const height = 300;
+  const pad = { l: 56, r: 20, t: 12, b: 42 };
+  const shown = series.filter((s) => !hidden.has(s.name));
+  const vals = shown.flatMap((s) => xs.map((x) => num(s.points[x.key]?.v))).filter((v) => v !== null);
+  const { top, step } = niceScale(Math.max(0, ...vals));
+  const xAt = (i) => pad.l + (xs.length < 2 ? 0.5 : i / (xs.length - 1)) * (width - pad.l - pad.r);
+  const yAt = (v) => pad.t + (1 - v / top) * (height - pad.t - pad.b);
+  const ticks = [];
+  for (let v = 0; v <= top + step / 2; v += step) ticks.push(v);
+
+  const path = (s) => {
+    let d = "";
+    let pen = false;
+    xs.forEach((x, i) => {
+      const v = num(s.points[x.key]?.v);
+      if (v === null) {
+        pen = false;
+        return;
+      }
+      d += `${pen ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  };
+  const onMove = (e) => {
+    const box = ref.current.getBoundingClientRect();
+    const px = ((e.clientX - box.left) / box.width) * width;
+    let best = 0;
+    xs.forEach((_, i) => {
+      if (Math.abs(xAt(i) - px) < Math.abs(xAt(best) - px)) best = i;
+    });
+    setHover(best);
+  };
+  const toggle = (name) =>
+    setHidden((h) => {
+      const n = new Set(h);
+      n.has(name) ? n.delete(name) : n.add(name);
+      return n;
+    });
+  const hx = hover !== null ? xs[hover] : null;
+  const rows = hx
+    ? shown
+        .map((s) => ({ s, p: s.points[hx.key] }))
+        .filter((r) => num(r.p?.v) !== null)
+        .sort((a, b) => b.p.v - a.p.v)
+    : [];
+
+  return (
+    <div className="chart series-chart">
+      <div className="legend" role="group" aria-label="lines (click to hide or show)">
+        {series.map((s) => (
+          <button
+            key={s.name}
+            className={hidden.has(s.name) ? "legend-item off" : "legend-item"}
+            onClick={() => toggle(s.name)}
+            aria-pressed={!hidden.has(s.name)}
+            title={hidden.has(s.name) ? "show this line" : "hide this line"}
+          >
+            <Key style={s.style} />
+            {s.name}
+          </button>
+        ))}
+      </div>
+      <svg
+        ref={ref}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`line chart by ${xTitle}`}
+        onPointerMove={onMove}
+        onPointerLeave={() => setHover(null)}
+      >
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={pad.l} x2={width - pad.r} y1={yAt(v)} y2={yAt(v)} className={v === 0 ? "axis" : "grid"} />
+            <text x={pad.l - 8} y={yAt(v)} className="tick" textAnchor="end" dominantBaseline="central">
+              {fmt(v, step < 1 ? (step < 0.1 ? 2 : 1) : 0)}
+            </text>
+          </g>
+        ))}
+        {xs.map((x, i) => (
+          <text key={x.key} x={xAt(i)} y={height - pad.b + 18} className="tick" textAnchor="middle">
+            {x.label}
+          </text>
+        ))}
+        <text x={(pad.l + width - pad.r) / 2} y={height - 4} className="tick" textAnchor="middle">
+          {xTitle}
+        </text>
+        {hx && <line x1={xAt(hover)} x2={xAt(hover)} y1={pad.t} y2={height - pad.b} className="cross" />}
+        {shown.map((s) => (
+          <g key={s.name}>
+            <path d={path(s)} fill="none" stroke={s.style.color} strokeWidth={2} strokeDasharray={s.style.dash} strokeLinejoin="round" />
+            {xs.map((x, i) => {
+              const v = num(s.points[x.key]?.v);
+              return v === null ? null : (
+                <g key={x.key} transform={`translate(${xAt(i)},${yAt(v)})`} fill={s.style.color} stroke="var(--surface)" strokeWidth={2}>
+                  {MARKERS[s.style.marker]}
+                </g>
+              );
+            })}
+          </g>
+        ))}
+      </svg>
+      {hx && rows.length > 0 && (
+        <div
+          className="tip"
+          style={{
+            top: `${(pad.t / height) * 100}%`,
+            left: `${(xAt(hover) / width) * 100}%`,
+            transform: hover > xs.length / 2 ? "translateX(calc(-100% - 12px))" : "translateX(12px)",
+          }}
+        >
+          <span className="muted">
+            {xTitle}: {hx.label}
+          </span>
+          {rows.map(({ s, p }) => (
+            <span key={s.name} className="tip-row">
+              <Key style={s.style} />
+              <strong>{fmt(p.v, digits)}</strong>
+              <span>
+                {unit} · {s.name}
+              </span>
+              {p.detail && <span className="muted"> ({p.detail})</span>}
+            </span>
+          ))}
         </div>
       )}
     </div>
