@@ -1,6 +1,6 @@
 # Qwen4 serving benchmark v2: design (draft for review)
 
-Status: **draft, not approved.** No harness code is written until this design is agreed.
+Status: **agreed 2026-12-11** (sections 1–9). Code is reviewed in pieces before the smoke run.
 Replaces the scrapped Dec 11 full rerun (`windows/full_rerun.sh`), whose data is not used.
 
 ## 1. The question
@@ -61,7 +61,7 @@ Every config runs the same three phases, each as its own notebook.
 - Measures: time to first token (TTFT), and prefill tok/s per request and in total.
 
 ### B. Decode
-- Short prompt (~1K tokens), fixed reply cap of 512 tokens, thinking `high` and `off`.
+- Short prompt (~1K tokens), reply cap of 1024 tokens (section 3.1), thinking `high` and `off`.
 - Concurrency 1, 2 and 4.
 - Measures: per-request decode tok/s, inter-token time, total tok/s across the batch, and speculation
   acceptance.
@@ -80,9 +80,20 @@ Every config runs the same three phases, each as its own notebook.
   - Hermes sends none (its `session_affinity_header` is opt-in and not set).
   - MTPLX reads `x-session-affinity`, so OpenClaw jobs exercise its session bank and Hermes jobs don't, as in
     production.
-- Thinking `high` and `off`. Reply cap 512 tokens.
+- Thinking `high` and `off`. Reply cap 1024 tokens (section 3.1).
 - Measures: per-turn TTFT, split into queue wait and prefill where the runtime reports it, decode tok/s, total
   wall time for the 12 requests, and total tok/s.
+
+### 3.1 Fixed request settings (every runtime)
+
+| Setting | Value |
+|---|---|
+| Reply cap | **1024 tokens** (prefill: 1). On Dec 11, thinking `high` spent a median 429 of 512 tokens on reasoning in Hermes jobs (119 in OpenClaw jobs), so 512 barely reached the answer. 1024 covers both phases for both envelopes, and acceptance differs between reasoning and answer text. |
+| Sampling | `temperature` 1.0, `top_p` 0.95, `top_k` 20, `min_p` 0, `presence_penalty` 0, repetition penalty 1 (Qwen4's published defaults), sent explicitly on every request |
+| Seed | Fixed per job (derived from the job id), where the runtime honors it. Batching can still change results, so the seed reduces variation, not removes it. |
+| Thinking | `high` or `off`: `reasoning_effort` on oMLX and MTPLX, `think` on Ollama |
+
+API used: oMLX and MTPLX take these on their OpenAI endpoint (`/v1/chat/completions`). Ollama's OpenAI endpoint drops `top_k` and `min_p`, so Ollama requests use its native `/api/chat` with the same values in `options`. The smoke run checks each runtime's logs to confirm the values were applied.
 
 Context window: **131072 tokens on every test server**, so 100K prompts fit. Production's oMLX uses 128K.
 Ollama's `OLLAMA_CONTEXT_LENGTH` may be divided across its 4 parallel slots; the smoke run checks this.
@@ -133,8 +144,19 @@ qwen4/bench/queue.txt     the notebooks to run, in order
   current notebook and unit, units done out of the total, the elapsed time and an estimate of the time left.
 - **Order:** repetition 1 of every config, then repetition 2, then repetition 3, so stopping early still
   leaves a full comparison. Within a repetition, configs are grouped so each server starts once.
-- **Repetitions: 3** (proposal). The spot check `omlx085-lmtp` runs phases B and C once, against rc1's
+- **Repetitions: 3.** The spot check `omlx085-lmtp` runs phases B and C once, against rc1's
   `omlx-lmtp`.
+
+## 5.1 Status and results page (Claude artifact)
+
+A Claude artifact page (dashboard) shows run status and results:
+- **Status:** current notebook and unit, units done out of the total, the time left, and failures.
+- **Results:** the comparison charts (prefill, decode, agent-shaped by concurrency, power and temperature).
+
+A Claude artifact can't read files on the Mac, so the runner can't push to it while running headless. Claude
+updates it from `runs/v2/` summary files: at check-ins scheduled during a window, after each repetition, and
+on request. It shows when it was last updated. For live status between updates, there's the local status
+file and terminal tab. The page is built after the smoke run, from real summary files.
 
 ## 6. Production during a window
 
@@ -168,17 +190,15 @@ qwen4/bench/queue.txt     the notebooks to run, in order
 |---|---|
 | Prefill: 4 sizes × 3 concurrency (~2M prompt tokens cold) | ~20–25 min |
 | Decode: 3 concurrency × 2 thinking | ~3 min |
-| Agent: 2 envelopes × 3 concurrency × 2 thinking (12 cells) | ~25–35 min |
+| Agent: 2 envelopes × 3 concurrency × 2 thinking (12 cells), 1024-token replies | ~40–55 min |
 | Server start and stop | ~3 min |
-| **Total** | **~50–65 min** |
+| **Total** | **~65–85 min** |
 
-7 configs × 3 repetitions ≈ **18–23 h**, plus ~1 h for the 0.8.5 spot check. MTPLX's long-context
+7 configs × 3 repetitions ≈ **23–30 h**, plus ~1 h for the 0.8.5 spot check. MTPLX's long-context
 concurrency could push this up: on Dec 11 its 4-at-once cells with real prompts were 3–7× slower than
 oMLX's. Each repetition stands alone, so the run can be split across nights.
 
-## 10. Open questions
+## 10. Decisions log
 
-- Repetitions: 3?
-- Reply cap: 512 tokens, as before? With thinking `high`, most of it is reasoning.
-- Sampling: each runtime's family defaults (temperature 1.0, top_p 0.95, top_k 20 for Qwen4), or one fixed
-  set for all?
+- 2026-12-11: 3 repetitions; reply cap 1024; one fixed set of sampling settings for all runtimes; Ollama
+  without speculation left out (section 2); a Claude artifact page for status and results (section 5.1).
