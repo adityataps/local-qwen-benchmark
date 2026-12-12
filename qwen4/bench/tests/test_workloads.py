@@ -109,7 +109,7 @@ class WorkloadsTest(unittest.TestCase):
             self.assertTrue(all(r.max_tokens == workloads.MAX_TOKENS and r.thinking == cell.thinking for r in reqs))
 
     def test_agent_conversations(self):
-        """Agent: turn order, session headers (OpenClaw only), turn tags, the prime matching the history, inputs unchanged."""
+        """Agent: turn order, session headers (both agents), turn tags, the prime matching the history, inputs unchanged."""
         oc = [c for c in workloads.cells("agent") if c.envelope == "openclaw"][0]
         he = [c for c in workloads.cells("agent") if c.envelope == "hermes"][0]
         convs = workloads.conversations(oc, rep=1)
@@ -123,9 +123,10 @@ class WorkloadsTest(unittest.TestCase):
             self.assertTrue(conv.turns[0].messages[3]["content"].startswith("[turn "))
             self.assertEqual(conv.prime.messages[:3], conv.turns[0].messages[:3])  # prime = the shared history
         self.assertEqual(len({c.prime.headers["x-session-affinity"] for c in convs}), 4)
-        self.assertTrue(
-            all(c.prime.headers == {} and all(t.headers == {} for t in c.turns) for c in workloads.conversations(he, 1))
-        )
+        he_convs = workloads.conversations(he, 1)
+        self.assertTrue(all(set(c.prime.headers) == {"x-session-affinity"} for c in he_convs))
+        self.assertTrue(all(t.headers == c.prime.headers for c in he_convs for t in c.turns))
+        self.assertNotEqual(he_convs[0].prime.headers, convs[0].prime.headers)  # each cell has its own values
         # the input data is not modified
         self.assertEqual(workloads._load("openclaw")["jobs"][0]["messages"][3]["content"], "question 1")
 

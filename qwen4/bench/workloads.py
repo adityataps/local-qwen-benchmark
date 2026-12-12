@@ -83,12 +83,14 @@ MAX_TOKENS = 1024
 ROUNDS = {1: 4, 2: 2, 4: 1}
 """Batches per cell, by concurrency, so every prefill and decode cell has 4 measured requests."""
 
-SESSION_HEADER = {"openclaw": "x-session-affinity", "hermes": None}
-"""The session header each agent sends, or None.
+SESSION_HEADER = {"openclaw": "x-session-affinity", "hermes": "x-session-affinity"}
+"""The session header each agent sends, or None for none.
 
-OpenClaw sends ``x-session-affinity``, because its production model entry sets
-``sendSessionAffinityHeaders: true``. Hermes's ``session_affinity_header`` setting is off by default and
-unset, so Hermes sends none (design doc, section 3C). MTPLX uses this header to keep a session's cache.
+Both agents send ``x-session-affinity`` with a per-session value, as production does (design doc, section
+3C). OpenClaw sends it because its production model entry sets ``sendSessionAffinityHeaders: true``.
+Hermes sends it since 2026-12-12, when ``session_affinity_header: x-session-affinity`` was added to its
+``omlx-macstudio`` provider (the setting takes a header name and is off by default). oMLX ignores the
+header; MTPLX uses it to keep each session's cache.
 """
 
 
@@ -218,8 +220,8 @@ def conversations(cell: Cell, rep: int) -> list[Conversation]:
     identical, so it's served from the cache, but the tag stops a later cell from reusing an earlier cell's
     identical full prompt, which would be almost entirely cached.
 
-    OpenClaw-style requests carry a session header with one value per conversation (the prime uses the same
-    value); Hermes-style requests carry none (see ``SESSION_HEADER``).
+    Every request carries the envelope's session header (see ``SESSION_HEADER``), with one value per
+    conversation; the prime uses the same value as its conversation's turns.
 
     Args:
         cell: An agent cell.
