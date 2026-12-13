@@ -125,17 +125,18 @@ function Live({ live }) {
       <p className="muted small">
         {live ? (
           <>
-            From the running unit. Server memory now: <strong>{fmt(gb(live.process?.server?.footprint_bytes ?? NaN), 1)} GB</strong>
+            The last {Math.round((live.window_s || 600) / 60)} minutes, across units; gaps are server swaps between units.
+            Server memory now: <strong>{fmt(gb(live.process?.server?.footprint_bytes ?? NaN), 1)} GB</strong>
           </>
         ) : (
           "Readings show while a unit runs."
         )}
       </p>
       <div className="lines">
-        <LineChart title="System power" unit="W" digits={0} points={series("sys_power")} />
-        <LineChart title="GPU temperature" unit="°C" digits={0} points={series("gpu_temp_c")} />
-        <LineChart title="Memory pressure" unit="%" digits={0} max={100} points={series("memory_pressure_pct")} />
-        <LineChart title="Swap used" unit="GB" digits={1} points={series("swap_used_bytes", gb)} />
+        <LineChart title="System power" unit="W" digits={0} points={series("sys_power")} span={live?.window_s} />
+        <LineChart title="GPU temperature" unit="°C" digits={0} points={series("gpu_temp_c")} span={live?.window_s} />
+        <LineChart title="Memory pressure" unit="%" digits={0} max={100} points={series("memory_pressure_pct")} span={live?.window_s} />
+        <LineChart title="Swap used" unit="GB" digits={1} points={series("swap_used_bytes", gb)} span={live?.window_s} />
       </div>
     </section>
   );

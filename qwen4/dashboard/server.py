@@ -6,16 +6,16 @@ Run it from ``qwen4/``::
 
 Endpoints
 ---------
-    GET /api/status    the queue runner's status (``runs/v2/status.json``), plus live machine and process
-                       readings from the unit that's running, if any
+    GET /api/status    the queue runner's status (``runs/v2/status.json``), plus live readings while it runs:
+                       machine samples from the last 10 minutes (across units) and the running unit's memory
     GET /api/queue     the queue's lines, each with its units done out of total and its state
     GET /api/results   every unit summary in ``results/v2/``, without its per-request rows
     GET /              the frontend from ``web/dist/`` (build it with ``npm run build`` in ``web/``)
 
 What it never serves
 --------------------
-It reads ``runs/v2/`` only for ``status.json`` and the current unit's ``machine.jsonl`` and
-``process.jsonl``, and passes on only the numeric fields named in ``MACHINE_FIELDS``. It never opens
+It reads ``runs/v2/`` only for ``status.json``, the ``machine.jsonl`` of units written in the last
+``LIVE_WINDOW_S`` and the current unit's ``process.jsonl``, and passes on only the numeric fields named in ``MACHINE_FIELDS``. It never opens
 ``requests.jsonl``, ``replies.jsonl`` or anything in ``private/``. As a last check, ``scrub`` drops any string
 longer than ``MAX_STRING`` from every answer, so a text field that slipped into a summary still can't leave.
 
@@ -49,8 +49,10 @@ PORT = 8790
 CACHE_S = 2.0
 MAX_STRING = 300
 TAIL_BYTES = 256 * 1024
-LIVE_SAMPLES = 300
-"""Machine samples sent for the live charts: about 5 minutes at macmon's 1 s interval."""
+LIVE_WINDOW_S = 600.0
+"""The live charts show this many seconds of machine samples, from the newest one back, across units."""
+LIVE_TAIL_BYTES = 1024 * 1024
+"""Enough of a unit's ``machine.jsonl`` for ``LIVE_WINDOW_S`` at macmon's 1 s interval (about 870 bytes a line)."""
 STALE_S = 120.0
 """A "running" status older than this, with no unit running, means the runner may have died."""
 
@@ -130,30 +132,57 @@ def read_json(path: Path) -> dict:
         return {}
 
 
+def recent_machine(now: float) -> list[dict]:
+    """Machine samples from the last ``LIVE_WINDOW_S`` before the newest one, from every unit written in
+    that time, oldest first. The charts break the line where units change (no samples while servers swap)."""
+    rows = []
+    for path in units.RUNS.glob("*/*/*/r*/machine.jsonl"):
+        try:
+            if path.stat().st_mtime < now - LIVE_WINDOW_S:
+                continue
+        except OSError:
+            continue
+        for r in tail_jsonl(path, LIVE_TAIL_BYTES):
+            if isinstance(r.get("t"), (int, float)):
+                rows.append({k: r.get(k) for k in MACHINE_FIELDS})
+    if not rows:
+        return []
+    since = max(r["t"] for r in rows) - LIVE_WINDOW_S
+    return sorted((r for r in rows if r["t"] >= since), key=lambda r: r["t"])
+
+
 def status() -> dict:
-    """The runner's status, plus live readings from the running unit."""
+    """The runner's status, plus live readings: machine samples from the last ``LIVE_WINDOW_S``, and
+    process memory from the running unit."""
     raw = read_json(units.status_file())
     out = {k: raw.get(k) for k in STATUS_FIELDS}
     now = time.time()
     out["now"] = now
     live = None
-    unit_key = raw.get("unit")
-    if raw.get("state") == "running" and isinstance(unit_key, str) and ".." not in unit_key:
-        unit_dir = units.RUNS / unit_key
-        if unit_dir.is_dir() and not (unit_dir / "done").exists():
-            machine = [{k: r.get(k) for k in MACHINE_FIELDS} for r in tail_jsonl(unit_dir / "machine.jsonl")]
-            proc = tail_jsonl(unit_dir / "process.jsonl", 16 * 1024)
-            last = proc[-1] if proc else {}
+    unit_running = False
+    if raw.get("state") == "running":
+        unit_key = raw.get("unit")
+        last = {}
+        if isinstance(unit_key, str) and ".." not in unit_key:
+            unit_dir = units.RUNS / unit_key
+            unit_running = unit_dir.is_dir() and not (unit_dir / "done").exists()
+            if unit_running:
+                proc = tail_jsonl(unit_dir / "process.jsonl", 16 * 1024)
+                last = proc[-1] if proc else {}
+        machine = recent_machine(now)
+        if unit_running or machine:
             live = {
-                "unit": unit_key,
-                "machine": machine[-LIVE_SAMPLES:],
+                "unit": unit_key if unit_running else None,
+                "window_s": LIVE_WINDOW_S,
+                "machine": machine,
                 "process": {
                     name: {"footprint_bytes": (last.get(name) or {}).get("footprint_bytes")}
                     for name in ("server", "client")
                 },
             }
     out["live"] = live
-    out["stale"] = bool(raw.get("state") == "running" and live is None and now - (raw.get("updated") or 0) > STALE_S)
+    quiet = now - (raw.get("updated") or 0) > STALE_S
+    out["stale"] = bool(raw.get("state") == "running" and not unit_running and quiet)
     return out
 
 

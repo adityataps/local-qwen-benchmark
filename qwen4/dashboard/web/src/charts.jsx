@@ -11,7 +11,7 @@ import { fmt, num } from "./metrics.js";
  * One series over time, with min and max on the y axis and a crosshair.
  * @param {{points: {t: number, v: number|null}[], title: string, unit: string, digits: number, max?: number}} props
  */
-export function LineChart({ points, title, unit, digits, max: fixedMax }) {
+export function LineChart({ points, title, unit, digits, max: fixedMax, span, gap = 10 }) {
   const ref = useRef(null);
   const [hover, setHover] = useState(null);
   const width = 300;
@@ -35,13 +35,17 @@ export function LineChart({ points, title, unit, digits, max: fixedMax }) {
       </div>
     );
   }
-  const t0 = pts[0].t;
+  // A fixed span (seconds) ends at the newest point; without one, the x axis fits the points.
   const t1 = pts[pts.length - 1].t;
+  const t0 = span ? t1 - span : pts[0].t;
   const lo = Math.min(0, ...pts.map((p) => p.v));
   const hi = fixedMax ?? (Math.max(...pts.map((p) => p.v)) * 1.1 || 1);
   const x = (t) => pad.l + ((t - t0) / (t1 - t0 || 1)) * (width - pad.l - pad.r);
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo || 1)) * (height - pad.t - pad.b);
-  const d = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  // Lift the pen where samples are more than `gap` seconds apart (a unit ended, servers swapped).
+  const d = pts
+    .map((p, i) => `${i && p.t - pts[i - 1].t <= gap ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`)
+    .join("");
   const onMove = (e) => {
     const box = ref.current.getBoundingClientRect();
     const t = t0 + (((e.clientX - box.left) / box.width) * width - pad.l) / (width - pad.l - pad.r) * (t1 - t0);

@@ -68,8 +68,23 @@ class DashboardTest(unittest.TestCase):
             [("omlx-lmtp/decode/r1", "running", 0, 1)],
         )
         (self.unit.dir / "done").touch()
-        self.assertIsNone(server.status()["live"])
+        live = server.status()["live"]
+        self.assertEqual(len(live["machine"]), 5)  # recent samples stay on the charts between units
+        self.assertIsNone(live["unit"])
+        self.assertIsNone(live["process"]["server"]["footprint_bytes"])
         self.assertEqual(server.queue()["lines"][0]["state"], "done")
+        units.update_status(state="done")
+        self.assertIsNone(server.status()["live"])
+
+    def test_live_window_spans_units(self):
+        """Machine samples come from every unit written lately, oldest first, cut to the last window."""
+        other = units.units("omlx-lmtp", "decode", 2, ["c1-high"])[0]
+        other.dir.mkdir(parents=True)
+        newest = 2 + server.LIVE_WINDOW_S
+        rows = [{"t": t, "sys_power": 1.0} for t in (newest - 1, newest)]
+        (other.dir / "machine.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        ts = [m["t"] for m in server.status()["live"]["machine"]]
+        self.assertEqual(ts, [2, 3, 4, newest - 1, newest])  # t 0 and 1 fall out of the window
 
     def test_stale_when_runner_quiet(self):
         """A running status with no live unit and no update for a while is flagged stale."""
