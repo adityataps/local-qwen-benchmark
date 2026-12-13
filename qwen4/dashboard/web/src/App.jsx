@@ -249,8 +249,10 @@ function Results({ summaries }) {
   const chosen = {};
   for (const f of axis.filters) {
     options[f] = [...new Set(phasePool.map((r) => r.c[f]))].filter((v) => v !== undefined).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    if (f === "think") options[f].sort((a) => (a === "high" ? -1 : 1));
-    chosen[f] = options[f].includes(picks[f]) ? picks[f] : options[f][0];
+    // Thinking reads off → high, left to right; "high" stays the default view.
+    if (f === "think") options[f].sort((a, b) => (a === b ? 0 : a === "off" ? -1 : 1));
+    const fallback = f === "think" && options[f].includes("high") ? "high" : options[f][0];
+    chosen[f] = options[f].includes(picks[f]) ? picks[f] : fallback;
   }
   const rowsIn = phasePool.filter((r) => axis.filters.every((f) => r.c[f] === chosen[f]));
   const xVals = [...new Set(rowsIn.map((r) => r.c[axis.x]))].sort((a, b) => (axis.x === "size" ? sizeK(a) - sizeK(b) : a - b));
