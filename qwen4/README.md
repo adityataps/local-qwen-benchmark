@@ -2,7 +2,7 @@
 
 Which runtime should serve Qwen4-35B-A3B to the home lab's two agents, **OpenClaw** and **Hermes**, on the Mac Studio (M4 Max, 128 GB)? This benchmark compares **oMLX**, **MTPLX** and **Ollama**, each in its fastest form (MTP or DFlash2 speculative decoding, batching) and with speculation off as a reference. It measures prefill speed, decode speed and throughput with 1, 2 and 4 requests at once, plus power, temperature, memory and speculation acceptance.
 
-**Status: in progress.** The design is agreed; the library is being built and reviewed piece by piece. Nothing has run yet. The first Qwen4 study (Dec 4–6), whose winner production runs today, is archived in [`../qwen4-v1-archive/`](../qwen4-v1-archive/README.md).
+**Status: second wave queued.** The full run of the first eight configs finished on 2026-12-13 at 06:07 (56 notebook runs, 558 units, no failures, about 26.5 h); per-unit summaries are in [`results/v2/`](results/v2/). On 2026-12-13 five configs were added (design doc, section 2.2), and they run every phase three times in the same queue. The analysis comes after. The first Qwen4 study (Dec 4–6), whose winner production runs today, is archived in [`../qwen4-v1-archive/`](../qwen4-v1-archive/README.md).
 
 Start with the design: [`docs/Qwen4 - Benchmark v2 Design.md`](docs/Qwen4%20-%20Benchmark%20v2%20Design.md). It covers the configs compared, the three tests, the fixed settings, the run structure, and every decision with its reason.
 
@@ -14,8 +14,11 @@ Start with the design: [`docs/Qwen4 - Benchmark v2 Design.md`](docs/Qwen4%20-%20
 | 4–6 | `mtplx-off`, `mtplx-mtp`, `mtplx-dflash` | MTPLX 3.0.0: speculation off (`ar_batch`), MTP, DFlash2 |
 | 7 | `ollama-mtp` | Ollama 0.40.22 with its built-in MTP drafting, 4 parallel slots |
 | S | `omlx085-lmtp` | oMLX 0.8.5 Lightning MTP: a spot check against the version production runs |
+| 8 | `ollama-dflash` | Ollama 0.40.22 with `qwen4:35b-a3b-dflash2-nvfp4`: NVFP4 weights with a built-in DFlash2 drafter (added 2026-12-13) |
+| 9–10 | `omlx086rc2-lmtp`, `omlx086rc2-dflash` | oMLX 0.8.6rc2: Lightning MTP, DFlash2 (added 2026-12-13) |
+| 11–12 | `mtplx301-mtp`, `mtplx301-dflash` | MTPLX 3.0.1: MTP, DFlash2 (added 2026-12-13) |
 
-Ollama with speculation off is left out: it can't be turned off cleanly in 0.40.22. The design doc explains this and the other configs left out. Section 2.1 of the design doc explains how oMLX's speculation (Lightning MTP and DFlash) behaves when requests are batched, which matters for reading its results at 2 and 4 requests at once.
+`mtplx-off` was dropped after the smoke run (it swapped). Ollama with speculation off is left out: it can't be turned off cleanly in 0.40.22. The design doc explains this and the other configs left out. Section 2.1 of the design doc explains how oMLX's speculation (Lightning MTP and DFlash) behaves when requests are batched, which matters for reading its results at 2 and 4 requests at once.
 
 ## Layout
 

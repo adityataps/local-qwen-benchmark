@@ -25,6 +25,13 @@ and we accept that as part of each runtime's package.
 | 6 | `mtplx-dflash` | MTPLX 3.0.0 | DFlash2 (`--speculation block-drafter`) | default scheduler |
 | 7 | `ollama-mtp` | Ollama 0.40.22 | MTP head (always on) | `OLLAMA_NUM_PARALLEL=4` |
 | S | `omlx085-lmtp` | oMLX 0.8.5 | Lightning MTP | spot check of rc1 vs production's 0.8.5 |
+| 8 | `ollama-dflash` | Ollama 0.40.22 | DFlash2, inside the model (`qwen4:35b-a3b-dflash2-nvfp4`) | `OLLAMA_NUM_PARALLEL=4` |
+| 9 | `omlx086rc2-lmtp` | oMLX 0.8.6rc2 | Lightning MTP | as 2 |
+| 10 | `omlx086rc2-dflash` | oMLX 0.8.6rc2 | DFlash2 | as 3 |
+| 11 | `mtplx301-mtp` | MTPLX 3.0.1 | MTP head | as 5 |
+| 12 | `mtplx301-dflash` | MTPLX 3.0.1 | DFlash2 | as 6 |
+
+Configs 8–12 were added on 2026-12-13, after the first full run (section 2.2).
 
 Weights:
 - oMLX: `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` @ `1818a053e7`.
@@ -45,8 +52,8 @@ Both DFlash2 configs use the identical drafter file (`RadixArk/Qwen4-35B-A3B-Dfl
   the MLX runner's depth controller drafts regardless. The only switch is a request that asks for logprobs
   (or a JSON document), which parks the drafter but keeps it in step with the model and adds logprobs work.
   That isn't a clean "off" (tested 2026-12-11).
-- **Ollama DFlash.** No Qwen4 drafter is published for Ollama yet. Its MLX runner has a DFlash2 code path, so
-  this becomes its own notebook when it's ready.
+- **Ollama DFlash** (until 2026-12-13). No Qwen4 drafter was published for Ollama at first. Ollama published
+  `qwen4:35b-a3b-dflash2-nvfp4` around 2026-12-11, and it was added as `ollama-dflash` (section 2.2).
 - **MTPLX `mtp_batch`.** MTPLX refuses it for `qwen4_moe` (Qwen 3.6 packs only). It's unnecessary anyway: the
   default scheduler already batches with speculation on.
 - **MTPLX `hyper`, `cooperative`, `mtp_cohort_experimental`.** They aren't the shipped default, and the probe
@@ -77,6 +84,43 @@ Checked in oMLX's source on 2026-12-12. It decides how to read the oMLX results 
   batching if another is running or waiting. Qwen4 doesn't use it. On 2026-12-12 it was first misread as
   DFlash's path, which suggested oMLX DFlash couldn't batch; that was wrong. Telemetry counts any `vlm_mtp`
   log line as a check that it never runs.
+
+### 2.2 Configs added on 2026-12-13
+
+Checked after the first full run finished (2026-12-13 06:07). Of the configs left out, only Ollama DFlash had
+become possible. Two runtimes had also shipped releases that target what the first run measured. All five
+run every phase three times, in the same queue after the first run's lines (`bench/queue.txt`).
+
+- **`ollama-dflash`.** Ollama 0.40.22 with `qwen4:35b-a3b-dflash2-nvfp4` (36 GB, manifest 43527c09f44f,
+  published about 2026-12-11): an MLX build whose weights are NVFP4, with a DFlash2 drafter inside the model.
+  - **Caveat:** its weights differ from `ollama-mtp`'s (`qwen4:35b-a3b`) and from every other config's. The
+    pair doesn't isolate what DFlash adds on Ollama. Read it as Ollama's best Qwen4 option next to
+    `omlx-dflash` and `mtplx-dflash`.
+  - Still blocked: Ollama with speculation off (no release after 0.40.22 as of 2026-12-13).
+- **`mtplx301-mtp`, `mtplx301-dflash`** (MTPLX 3.0.1, released 2026-12-11; the first run used 3.0.0).
+  - **Why:** in the first run's agent phase, MTPLX served 13–26% of each Hermes prompt from cache at 2 and 4
+    conversations at once (oMLX: 99–100%). That gave a median TTFT of 70–108 s against about 1 s on oMLX,
+    and about 10× oMLX's wall time. `mtplx-dflash` hit only about 63% even with one conversation.
+  - 3.0.1's notes list fixes to that machinery: SessionBank reference-lease accounting, history snapshot
+    persistence for block-drafted (DFlash) trunks, longest-first SSD lookup, and 5–6 minute stalls between
+    60K+ agent turns. Its Metal fixes mostly target M1–M3 or 8-bit packs, so little else should change on
+    the M4 Max.
+  - Same pack as 3.0.0 (`mtplx-v3/models/`), same arguments. Install: `mtplx-v301/` (own venv).
+  - Still blocked: `mtp_batch` for `qwen4_moe` (not mentioned in 3.0.1). `mtplx-off` stays dropped: it was
+    dropped for memory, which 3.0.1 doesn't address for this Mac.
+- **`omlx086rc2-lmtp`, `omlx086rc2-dflash`** (oMLX 0.8.6rc2, released 2026-12-13; the first run used rc1).
+  - **Why:** in the first run's decode phase, speculation helped only with one request (DFlash about 150
+    tok/s per request against 118 with speculation off). At 2 and 4 at once it was no faster than off. rc2
+    claims Qwen4 DFlash decodes up to 16% faster than rc1 (verifies sized by the draft's confidence), and 4–6%
+    more throughput when two or more Qwen4 requests verify their drafts in one kernel.
+  - rc2 loads draft models as 4-bit by default. The config keeps that shipped default, so
+    `omlx086rc2-dflash` differs from `omlx-dflash` in the drafter's precision as well as the version.
+  - Same weights and settings as rc1's configs. Install: `omlx-086rc2/` (source build, as rc1).
+  - Not added: rc2 with speculation off, since rc2's changes are all to speculation.
+- **Prefill too.** Neither release claims prefill changes on an M4, but all three phases run anyway, for a
+  complete comparison (the user's choice, 2026-12-13).
+- **Smoke run first:** `bench/queue-smoke-3.txt` (small cells, production up) and `bench/queue-smoke-4.txt`
+  (100K at 4 at once and Hermes at 4 at once, production down), as for the first run.
 
 ## 3. Tests (phases)
 
@@ -254,6 +298,11 @@ is reachable from the local network.
 concurrency could push this up: on Dec 11 its 4-at-once cells with real prompts were 3–7× slower than
 oMLX's. Each repetition stands alone, so the run can be split across nights.
 
+The first run took 26.5 h (2026-12-12 03:35 to 2026-12-13 06:07). The five added configs (section 2.2): about
+**23.6 h** by `run_queue --dry-run`, using each one's predecessor's measured times (`Config.like`). That's an
+upper bound if MTPLX 3.0.1's cache fixes work: MTPLX's agent phase is about 100 min of each repetition's
+~5 h.
+
 ## 10. Decisions log
 
 - 2026-12-11: 3 repetitions; reply cap 1024; one fixed set of sampling settings for all runtimes; Ollama
@@ -271,3 +320,7 @@ oMLX's. Each repetition stands alone, so the run can be split across nights.
 - 2026-12-12: `mtplx-off` dropped from the full run after the smoke run: 100 GB and 91% memory pressure on
   `hermes-c4-high`, with swap growing (section 2). `omlx-off` stays as the baseline. Full run: 56 notebook
   runs, about 26 h.
+- 2026-12-13: first full run finished at 06:07: 56 notebook runs, 558 units, no failures.
+- 2026-12-13: five configs added (section 2.2): `ollama-dflash`, `omlx086rc2-lmtp`, `omlx086rc2-dflash`,
+  `mtplx301-mtp`, `mtplx301-dflash`. All phases (prefill included, the user's choice), 3 repetitions, about
+  23.6 h. The dashboard shows them, with hollow markers for the newer runtime versions.
