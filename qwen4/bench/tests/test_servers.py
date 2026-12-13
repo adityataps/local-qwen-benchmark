@@ -27,8 +27,9 @@ def flag(argv, name):
 
 
 class ConfigTest(unittest.TestCase):
-    def test_the_eight_configs(self):
-        """The agreed configs, each with a known runtime and speculation label."""
+    def test_the_configs(self):
+        """The agreed configs (eight from 2026-12-12, five added 2026-12-13), each with a known runtime and
+        speculation label, and each added one ``like`` an earlier config."""
         self.assertEqual(
             sorted(servers.CONFIGS),
             sorted(
@@ -41,9 +42,18 @@ class ConfigTest(unittest.TestCase):
                     "mtplx-dflash",
                     "ollama-mtp",
                     "omlx085-lmtp",
+                    "ollama-dflash",
+                    "omlx086rc2-lmtp",
+                    "omlx086rc2-dflash",
+                    "mtplx301-mtp",
+                    "mtplx301-dflash",
                 ]
             ),
         )
+        for c in servers.CONFIGS.values():
+            if c.like:
+                self.assertIn(c.like, servers.CONFIGS)
+                self.assertEqual(servers.CONFIGS[c.like].kind, c.kind)
         for c in servers.CONFIGS.values():
             self.assertIn(c.kind, ("omlx", "mtplx", "ollama"))
             self.assertIn(c.speculation, ("off", "lmtp", "mtp", "dflash"))
@@ -106,6 +116,19 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(env["OLLAMA_KEEP_ALIVE"], "-1")
         self.assertEqual(env["OLLAMA_NOPRUNE"], "1")
         self.assertEqual(env["OLLAMA_HOST"], "127.0.0.1:11435")
+
+    def test_ollama_model_per_config(self):
+        """Each Ollama config requests its own model tag; the DFlash2 one asks for the NVFP4 DFlash2 build."""
+        self.assertEqual(servers.launch_spec(servers.CONFIGS["ollama-mtp"], W).model, "qwen4:35b-a3b")
+        self.assertEqual(servers.launch_spec(servers.CONFIGS["ollama-dflash"], W).model, "qwen4:35b-a3b-dflash2-nvfp4")
+
+    def test_added_versions(self):
+        """The 2026-12-13 configs run the new installs with the same settings as the configs they're like."""
+        for name in ("omlx086rc2-lmtp", "omlx086rc2-dflash", "mtplx301-mtp", "mtplx301-dflash"):
+            new, old = servers.CONFIGS[name], servers.CONFIGS[servers.CONFIGS[name].like]
+            self.assertNotEqual(new.install, old.install)
+            self.assertEqual((new.model_settings, new.args), (old.model_settings, old.args), name)
+            self.assertIn(new.install.name, servers.launch_spec(new, W).argv[0])
 
     def test_version_number(self):
         """The version is the last version number printed, whatever surrounds it."""

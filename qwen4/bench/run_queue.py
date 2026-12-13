@@ -164,6 +164,12 @@ def remaining_s(entries: list[Entry], measured: dict[str, float] | None = None) 
     return total
 
 
+def ollama_manifest(tag: str) -> Path:
+    """Where Ollama's store keeps a library model's manifest, such as ``qwen4:35b-a3b``'s."""
+    model, _, version = tag.partition(":")
+    return servers.OLLAMA_STORE / "manifests/registry.ollama.ai/library" / model / (version or "latest")
+
+
 def problems(entries: list[Entry]) -> list[str]:
     """What would stop the queue: missing inputs, notebooks, runtimes or weights. Empty if none."""
     out = list(workloads.check_inputs())
@@ -173,9 +179,12 @@ def problems(entries: list[Entry]) -> list[str]:
     for name in sorted({e.config for e in entries}):
         spec = servers.launch_spec(servers.CONFIGS[name], Path("/nonexistent"))
         paths = [Path(spec.argv[0]), *spec.links.values()]
-        if servers.CONFIGS[name].kind == "mtplx":
+        cfg = servers.CONFIGS[name]
+        if cfg.kind == "mtplx":
             paths.append(servers.MTPLX_MODEL_DIR)
-        if name.endswith("dflash"):
+        if cfg.kind == "ollama":
+            paths.append(ollama_manifest(cfg.model))
+        elif cfg.speculation == "dflash":  # Ollama's DFlash2 drafter is inside its model
             paths.append(servers.DRAFTER_DIR)
         out += [f"{name}: missing {p}" for p in paths if not p.exists()]
     return sorted(set(out))

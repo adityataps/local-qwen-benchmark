@@ -228,6 +228,14 @@ class PureTest(unittest.TestCase):
         m = {"mtplx-mtp/decode/c1-high/r1": 40.0, "omlx-lmtp/decode/c1-high/r1": 10.0}
         self.assertEqual(units.estimate_s(u, m), 10.0)
 
+    def test_estimate_from_like(self):
+        """A config with no times of its own borrows those of the config it's like, before any other."""
+        u = units.units("mtplx301-mtp", "agent", 1, ["hermes-c4-high"])[0]
+        m = {"omlx-lmtp/agent/hermes-c4-high/r1": 60.0, "mtplx-mtp/agent/hermes-c4-high/r1": 700.0}
+        self.assertEqual(units.estimate_s(u, m), 700.0)
+        m["mtplx301-mtp/agent/hermes-c4-high/r1"] = 90.0
+        self.assertEqual(units.estimate_s(u, m), 90.0)
+
     def test_status_merges(self):
         """update_status keeps earlier fields and stamps the time."""
         d = Path(tempfile.mkdtemp())

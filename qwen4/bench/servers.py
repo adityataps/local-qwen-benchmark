@@ -1,7 +1,8 @@
-"""Server control: the eight test server configs, and how each one is started (design doc, sections 2 and 4).
+"""Server control: the thirteen test server configs, and how each one is started (design doc, sections 2 and 4).
 
 Each config in ``CONFIGS`` is one runtime with one set of settings, such as ``omlx-dflash`` (oMLX 0.8.6rc1
-with the DFlash2 drafter). ``launch_spec`` turns a config into the exact command, environment and files
+with the DFlash2 drafter). The last five were added on 2026-12-13 (design doc, section 2.2): Ollama's
+DFlash2 build, and oMLX 0.8.6rc2 and MTPLX 3.0.1 with speculation on. ``launch_spec`` turns a config into the exact command, environment and files
 that start it, without starting anything; the tests check those.
 
 Settings every config shares (agreed 2026-12-12):
@@ -28,12 +29,15 @@ Ports: oMLX and MTPLX on 8003, Ollama on 11435. Production uses 8002 (oMLX) and 
 never touched here.
 
 Weights:
-    oMLX      mlx-community/Qwen4-35B-A3B-oQ4e-mtp @ 1818a053e7, in omlx-085/models/. Both oMLX versions
-              load the same folder.
-    MTPLX     Qwen4-35B-A3B-MTPLX-Optimized-Speed, in mtplx-v3/models/.
-    Ollama    qwen4:35b-a3b, from Ollama's own model store (~/.ollama/models).
-    DFlash2   RadixArk/Qwen4-35B-A3B-Dflash2 @ 162f0a55, the copy in MTPLX's pack (block_drafter/). Both
-              DFlash configs use this one folder.
+    oMLX      mlx-community/Qwen4-35B-A3B-oQ4e-mtp @ 1818a053e7, in omlx-085/models/. All three oMLX
+              versions load the same folder.
+    MTPLX     Qwen4-35B-A3B-MTPLX-Optimized-Speed, in mtplx-v3/models/. MTPLX 3.0.0 and 3.0.1 load the
+              same pack.
+    Ollama    qwen4:35b-a3b, from Ollama's own model store (~/.ollama/models). ``ollama-dflash`` uses
+              qwen4:35b-a3b-dflash2-nvfp4 (manifest 43527c09f44f): NVFP4 weights with a DFlash2 drafter
+              inside the model, so its weights differ from every other config's.
+    DFlash2   RadixArk/Qwen4-35B-A3B-Dflash2 @ 162f0a55, the copy in MTPLX's pack (block_drafter/). The
+              oMLX and MTPLX DFlash configs use this one folder.
 """
 
 from __future__ import annotations
@@ -69,6 +73,8 @@ DRAFTER_DIR = MTPLX_MODEL_DIR / "block_drafter"
 OLLAMA_BIN = Path("/Applications/Ollama.app/Contents/Resources/ollama")
 """Ollama 0.40.22, from Ollama.app. Homebrew's build is 0.40.21 (see CLEANUP.md for switching later)."""
 OLLAMA_MODEL = "qwen4:35b-a3b"
+OLLAMA_DFLASH_MODEL = "qwen4:35b-a3b-dflash2-nvfp4"
+OLLAMA_STORE = Path.home() / ".ollama/models"
 
 CONTEXT_WINDOW = 131_072
 MAX_REQUESTS = 4
@@ -112,6 +118,8 @@ class Config:
         port: The port it listens on.
         model_settings: oMLX only: settings added to ``_OMLX_MODEL_SETTINGS`` for this config.
         args: MTPLX only: arguments added to the shared ones.
+        model: Ollama only: the model tag to request.
+        like: An earlier config whose measured unit times estimate this one's until it has its own.
         note: One line on what makes this config what it is.
     """
 
@@ -122,6 +130,8 @@ class Config:
     port: int = PORT
     model_settings: dict = field(default_factory=dict)
     args: tuple[str, ...] = ()
+    model: str = OLLAMA_MODEL
+    like: str | None = None
     note: str = ""
 
 
@@ -192,9 +202,57 @@ CONFIGS: dict[str, Config] = {
             model_settings={"mtp_enabled": True},
             note="Spot check: oMLX 0.8.5 (production's version), Lightning MTP",
         ),
+        # Added 2026-12-13 (design doc, section 2.2).
+        Config(
+            "ollama-dflash",
+            "ollama",
+            "dflash",
+            OLLAMA_BIN,
+            port=OLLAMA_PORT,
+            model=OLLAMA_DFLASH_MODEL,
+            like="ollama-mtp",
+            note="Ollama 0.40.22, NVFP4 weights with a built-in DFlash2 drafter, 4 parallel slots",
+        ),
+        Config(
+            "omlx086rc2-lmtp",
+            "omlx",
+            "lmtp",
+            TRIAL / "omlx-086rc2",
+            model_settings={"mtp_enabled": True},
+            like="omlx-lmtp",
+            note="oMLX 0.8.6rc2, Lightning MTP (rc2: one-kernel verify for several Qwen4 requests)",
+        ),
+        Config(
+            "omlx086rc2-dflash",
+            "omlx",
+            "dflash",
+            TRIAL / "omlx-086rc2",
+            model_settings={"mtp_enabled": False, "dflash_enabled": True, "dflash_draft_model": str(DRAFTER_DIR)},
+            like="omlx-dflash",
+            note="oMLX 0.8.6rc2, DFlash2 (rc2: confidence-sized verify, drafter loaded at its default 4-bit)",
+        ),
+        Config(
+            "mtplx301-mtp",
+            "mtplx",
+            "mtp",
+            TRIAL / "mtplx-v301",
+            args=("--speculation", "mtp"),
+            like="mtplx-mtp",
+            note="MTPLX 3.0.1, MTP head, default scheduler (3.0.1: session-bank and long-session cache fixes)",
+        ),
+        Config(
+            "mtplx301-dflash",
+            "mtplx",
+            "dflash",
+            TRIAL / "mtplx-v301",
+            args=("--speculation", "block-drafter"),
+            like="mtplx-dflash",
+            note="MTPLX 3.0.1, DFlash2 block drafter, default scheduler (3.0.1: block-drafter snapshot fixes)",
+        ),
     )
 }
-"""Every config, by name. ``omlx085-lmtp`` is the spot check against production's oMLX version."""
+"""Every config, by name. ``omlx085-lmtp`` is the spot check against production's oMLX version. The last
+five, added 2026-12-13, run every phase three times like the first seven."""
 
 
 @dataclass
@@ -304,7 +362,7 @@ def launch_spec(cfg: Config, workdir: Path) -> Launch:
     if cfg.kind == "ollama":
         env.update(
             OLLAMA_HOST=f"127.0.0.1:{cfg.port}",
-            OLLAMA_MODELS=str(Path.home() / ".ollama/models"),
+            OLLAMA_MODELS=str(OLLAMA_STORE),
             OLLAMA_NUM_PARALLEL=str(MAX_REQUESTS),
             OLLAMA_CONTEXT_LENGTH=str(CONTEXT_WINDOW),
             OLLAMA_FLASH_ATTENTION="1",
@@ -316,7 +374,7 @@ def launch_spec(cfg: Config, workdir: Path) -> Launch:
         return Launch(
             argv=[str(cfg.install), "serve"],
             env=env,
-            model=OLLAMA_MODEL,
+            model=cfg.model,
             ready_path="/api/version",
             version_argv=[str(cfg.install), "--version"],
         )

@@ -21,7 +21,7 @@ class NotebooksTest(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         try:
             paths = make_notebooks.write_all(d)
-            self.assertEqual(len(paths), 23)
+            self.assertEqual(len(paths), 38)
             queued = {e.notebook.removeprefix("notebooks/") for e in run_queue.default_queue()}
             written = {str(p.relative_to(d)) for p in paths}
             self.assertLessEqual(queued, written)

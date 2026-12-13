@@ -3,7 +3,7 @@
     uv run python -m bench.make_notebooks          (from qwen4/)
 
 Writes ``notebooks/<config>/<phase>.ipynb`` for every config in ``servers.CONFIGS`` and every phase it runs
-(``units.phases_for``): 23 notebooks. Each one has a config cell (CONFIG and PHASE), reads its repetition and
+(``units.phases_for``): 38 notebooks. Each one has a config cell (CONFIG and PHASE), reads its repetition and
 cells from the environment that ``run_queue`` sets, runs ``units.run_phase`` and prints the phase's table.
 Rerun this after changing the template; it overwrites the notebooks but never their executed copies in
 ``out/``. A new config: add it to ``servers.CONFIGS`` and rerun, or copy a folder and edit its config cell.

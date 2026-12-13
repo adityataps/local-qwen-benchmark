@@ -512,9 +512,14 @@ def _record_duration(unit: Unit, seconds: float) -> None:
 
 def estimate_s(unit: Unit, measured: dict[str, float] | None = None) -> float:
     """Expected seconds for a unit: the mean measured time of the same config and cell (any repetition),
-    else of the same phase and cell (any config), else ``ESTIMATE_S``."""
+    else of the config it's ``like`` (``servers.Config.like``), else of the same phase and cell (any config),
+    else ``ESTIMATE_S``."""
     measured = durations() if measured is None else measured
-    same = [s for k, s in measured.items() if k.startswith(f"{unit.config}/{unit.phase}/{unit.cell.name}/")]
+    cfg = servers.CONFIGS.get(unit.config)
+    same = []
+    for name in (unit.config, cfg.like if cfg else None):
+        if name and not same:
+            same = [s for k, s in measured.items() if k.startswith(f"{name}/{unit.phase}/{unit.cell.name}/")]
     if not same:
         same = [s for k, s in measured.items() if k.split("/")[1:3] == [unit.phase, unit.cell.name]]
     return statistics.fmean(same) if same else ESTIMATE_S[unit.phase]

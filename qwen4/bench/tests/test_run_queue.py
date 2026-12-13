@@ -55,17 +55,25 @@ class QueueTest(unittest.TestCase):
         """Repetition-major; each config's phases together; the spot check once, at the end of rep 1; dropped
         configs left out."""
         q = run_queue.default_queue()
-        self.assertEqual(len(q), 6 * 3 * 3 + 2)
+        self.assertEqual(len(q), 11 * 3 * 3 + 2)
         self.assertNotIn("mtplx-off", {e.config for e in q})
         self.assertEqual([e.rep for e in q], sorted(e.rep for e in q))
         self.assertEqual([e.name for e in q[:3]], ["omlx-off/prefill/r1", "omlx-off/decode/r1", "omlx-off/agent/r1"])
         spot = [e.name for e in q if e.config == "omlx085-lmtp"]
         self.assertEqual(spot, ["omlx085-lmtp/decode/r1", "omlx085-lmtp/agent/r1"])
         self.assertEqual(q[19].name, "omlx085-lmtp/agent/r1")
+        self.assertEqual(q[20].name, "ollama-dflash/prefill/r1")  # the 2026-12-13 configs follow, in each rep
+        self.assertEqual(q[-1].name, "mtplx301-dflash/agent/r3")
         f = self.dir / "queue.txt"
         run_queue.write_queue(f)
         self.assertEqual(run_queue.parse(f.read_text()), q)
         self.assertIn("# Left out: mtplx-off, dropped 2026-12-12", f.read_text())
+
+    def test_ollama_manifest(self):
+        """A library tag maps to its manifest in Ollama's store; no tag means latest."""
+        lib = run_queue.servers.OLLAMA_STORE / "manifests/registry.ollama.ai/library"
+        self.assertEqual(run_queue.ollama_manifest("qwen4:35b-a3b-dflash2-nvfp4"), lib / "qwen4/35b-a3b-dflash2-nvfp4")
+        self.assertEqual(run_queue.ollama_manifest("qwen4"), lib / "qwen4/latest")
 
     def test_estimate_and_dry_run(self):
         """Unfinished units plus a server start per unfinished line; the dry run prints totals and runs nothing."""
