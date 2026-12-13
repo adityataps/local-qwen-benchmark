@@ -101,12 +101,17 @@ const MARKERS = {
   diamond: <path d="M0,-5 L5,0 L0,5 L-5,0 Z" />,
 };
 
+/** A marker's fill and ring: solid with a surface ring, or hollow (surface fill, series-colored ring). */
+function markerPaint(style, ring) {
+  return style.hollow ? { fill: "var(--surface)", stroke: style.color, strokeWidth: 2 } : { fill: style.color, stroke: "var(--surface)", strokeWidth: ring };
+}
+
 /** A short key for a series: its stroke, dash and marker, as in the chart. */
 function Key({ style }) {
   return (
     <svg width={28} height={12} viewBox="0 0 28 12" className="key" aria-hidden="true">
       <line x1={1} x2={27} y1={6} y2={6} stroke={style.color} strokeWidth={2} strokeDasharray={style.dash} />
-      <g transform="translate(14,6)" fill={style.color} stroke="var(--surface)" strokeWidth={1.5}>
+      <g transform="translate(14,6)" {...markerPaint(style, 1.5)}>
         {MARKERS[style.marker]}
       </g>
     </svg>
@@ -126,7 +131,7 @@ function niceScale(max) {
  * One line per series across categorical x positions.
  * @param {{
  *   xs: {key: string, label: string, value: number}[],   value places the point on a linear x scale
- *   series: {name: string, style: {color: string, dash: string, marker: string}, points: Object<string, {v: number|null, detail?: string}>}[],
+ *   series: {name: string, style: {color: string, dash: string, marker: string, hollow?: boolean}, points: Object<string, {v: number|null, detail?: string}>}[],
  *   xTitle: string, unit: string, digits: number,
  * }} props
  */
@@ -244,7 +249,7 @@ export function SeriesChart({ xs, series, xTitle, unit, digits }) {
             {xs.map((x, i) => {
               const v = num(s.points[x.key]?.v);
               return v === null ? null : (
-                <g key={x.key} transform={`translate(${xAt(i)},${yAt(v)})`} fill={s.style.color} stroke="var(--surface)" strokeWidth={2}>
+                <g key={x.key} transform={`translate(${xAt(i)},${yAt(v)})`} {...markerPaint(s.style, 2)}>
                   {MARKERS[s.style.marker]}
                 </g>
               );

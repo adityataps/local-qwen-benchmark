@@ -355,7 +355,7 @@ function Results({ summaries }) {
             {metric.unit && `, ${metric.unit}`} · {phase}, {filterText}
             <span className="muted small"> ({metric.better} is better{showSmoke ? "; smoke run, one sample" : "; median of repetitions"})</span>
           </h3>
-          <p className="muted small legend-note">Color: provider (oMLX, MTPLX, Ollama). Line and marker: speculation (dotted ● off, solid ■ MTP, dashed ▲ DFlash, dash-dot ◆ oMLX 0.8.5).</p>
+          <p className="muted small legend-note">Color: provider (oMLX, MTPLX, Ollama). Line and marker: speculation (dotted ● off, solid ■ MTP, dashed ▲ DFlash, dash-dot ◆ oMLX 0.8.5). Hollow marker: newer runtime version (oMLX 0.8.6rc2, MTPLX 3.0.1).</p>
           <SeriesChart xs={xs} series={series} xTitle={axis.title} unit={metric.unit} digits={metric.digits} />
           <ResultTable pool={pool} phase={phase} metrics={metrics} />
         </>

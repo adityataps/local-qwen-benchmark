@@ -1,17 +1,28 @@
 // What the results view can show, and how to read it out of a unit summary (bench/units.py summarize).
 // Values from several repetitions of the same config and cell are combined with the median.
 
-/** Fixed config order: oMLX, MTPLX, Ollama, then the 0.8.5 spot check. Bars always follow it. */
+/**
+ * Fixed config order: oMLX, MTPLX, Ollama, then the 0.8.5 spot check. Bars always follow it. Each newer
+ * runtime version added 2026-12-13 (oMLX 0.8.6rc2, MTPLX 3.0.1) sits right after the config it updates.
+ */
 export const CONFIG_ORDER = [
   "omlx-off",
   "omlx-lmtp",
+  "omlx086rc2-lmtp",
   "omlx-dflash",
+  "omlx086rc2-dflash",
   "mtplx-off",
   "mtplx-mtp",
+  "mtplx301-mtp",
   "mtplx-dflash",
+  "mtplx301-dflash",
   "ollama-mtp",
+  "ollama-dflash",
   "omlx085-lmtp",
 ];
+
+/** Configs on a newer runtime version than the first run's (oMLX 0.8.6rc2, MTPLX 3.0.1): hollow markers. */
+export const NEWER_VERSION = new Set(["omlx086rc2-lmtp", "omlx086rc2-dflash", "mtplx301-mtp", "mtplx301-dflash"]);
 
 export const PHASES = ["prefill", "decode", "agent"];
 
@@ -112,7 +123,8 @@ export function cellOrder(a, b) {
 
 /**
  * Color by provider (the first three categorical slots, which validate as all-pairs in light and dark),
- * dash and marker by speculation mode, so a line's identity never rests on color alone.
+ * dash and marker by speculation mode, so a line's identity never rests on color alone. A newer runtime
+ * version keeps its provider's color and its mode's dash and marker, with the marker hollow.
  */
 const PROVIDER_COLOR = { omlx: "var(--provider-omlx)", mtplx: "var(--provider-mtplx)", ollama: "var(--provider-ollama)" };
 const VARIANT_STYLE = {
@@ -122,16 +134,19 @@ const VARIANT_STYLE = {
   dflash: { dash: "8 4", marker: "triangle" },
 };
 
-/** The provider part of a config name: "omlx", "mtplx" or "ollama" (omlx085-* counts as omlx). */
+/** The provider part of a config name: "omlx", "mtplx" or "ollama" (omlx085-*, omlx086rc2-* and mtplx301-* included). */
 export function provider(config) {
-  return config.startsWith("omlx") ? "omlx" : config.split("-")[0];
+  return ["omlx", "mtplx", "ollama"].find((p) => config.startsWith(p)) || config.split("-")[0];
 }
 
-/** {color, dash, marker} for a config's line. The 0.8.5 spot check gets a dash-dot line and a diamond. */
+/**
+ * {color, dash, marker, hollow} for a config's line. The 0.8.5 spot check gets a dash-dot line and a diamond;
+ * newer runtime versions get hollow markers.
+ */
 export function seriesStyle(config) {
   const variant = config.split("-").slice(1).join("-");
   const base = config.startsWith("omlx085") ? { dash: "6 3 1 3", marker: "diamond" } : VARIANT_STYLE[variant] || { dash: "", marker: "circle" };
-  return { color: PROVIDER_COLOR[provider(config)] || "var(--ink-2)", ...base };
+  return { color: PROVIDER_COLOR[provider(config)] || "var(--ink-2)", ...base, hollow: NEWER_VERSION.has(config) };
 }
 
 /** A cell name's parts: "25K-c2" → {size: "25K", conc: 2}; "hermes-c4-high" → {env: "hermes", conc: 4, think: "high"}. */
