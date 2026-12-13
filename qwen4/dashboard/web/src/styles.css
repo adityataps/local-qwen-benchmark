@@ -21,9 +21,6 @@
   --provider-omlx: #257de0;
   --provider-mtplx: #f47230;
   --provider-ollama: #00b894;
-  --phase-prefill: #7b61e8;
-  --phase-decode: #c8577f;
-  --phase-agent: #b07d12;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -42,9 +39,6 @@
     --provider-omlx: #338ced;
     --provider-mtplx: #e76624;
     --provider-ollama: #00a888;
-    --phase-prefill: #9a8af0;
-    --phase-decode: #d9709a;
-    --phase-agent: #bb8a2c;
   }
 }
 
@@ -378,15 +372,17 @@ svg.key {
 }
 
 /* queue chips: the group (trial type or provider) is the color, as a left bar and tint; state is the
-   icon and text weight. Provider colors are the charts' provider colors, so both read the same way. */
+   icon and text weight. Both modes use the charts' three-color palette. */
+/* Trial types reuse the provider colors, slot for slot (one palette across both modes, as asked):
+   prefill = slot 1, decode = slot 2, agent = slot 3. The legend above the chips names the current mode. */
 .chip.group-prefill {
-  --phase: var(--phase-prefill);
+  --phase: var(--provider-omlx);
 }
 .chip.group-decode {
-  --phase: var(--phase-decode);
+  --phase: var(--provider-mtplx);
 }
 .chip.group-agent {
-  --phase: var(--phase-agent);
+  --phase: var(--provider-ollama);
 }
 .chip.group-omlx {
   --phase: var(--provider-omlx);
