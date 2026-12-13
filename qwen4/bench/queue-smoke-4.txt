@@ -1,0 +1,12 @@
+# Smoke run for the configs added 2026-12-13, step 2: the heaviest cells (100K at 4 at once, Hermes at 4 at
+# once), repetition 0. Checks memory, and Ollama's per-slot context with the NVFP4 DFlash2 model. Production down.
+notebooks/ollama-dflash/prefill.ipynb rep=0 cells=100K-c4
+notebooks/ollama-dflash/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/omlx086rc2-lmtp/prefill.ipynb rep=0 cells=100K-c4
+notebooks/omlx086rc2-lmtp/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/omlx086rc2-dflash/prefill.ipynb rep=0 cells=100K-c4
+notebooks/omlx086rc2-dflash/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/mtplx301-mtp/prefill.ipynb rep=0 cells=100K-c4
+notebooks/mtplx301-mtp/agent.ipynb rep=0 cells=hermes-c4-high
+notebooks/mtplx301-dflash/prefill.ipynb rep=0 cells=100K-c4
+notebooks/mtplx301-dflash/agent.ipynb rep=0 cells=hermes-c4-high
