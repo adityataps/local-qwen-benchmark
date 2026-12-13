@@ -5,7 +5,7 @@
 //   only=status|results          show just the run sections (status, live, queue) or just the results
 //   phase=, cell=, metric=       the results view's starting picks (metric by key, see metrics.js)
 //   smoke=1|0                    start with or without the smoke run's results
-//   color=phase|provider         what the queue chips are colored by
+//   color=phase|provider|none    what the queue chips are colored by
 import { useState } from "react";
 import { usePoll } from "./api.js";
 import { LineChart, SeriesChart } from "./charts.jsx";
@@ -151,12 +151,13 @@ const LINE_STATE = {
 const COLOR_BY = {
   phase: { label: "Trial type", groups: PHASES, of: (l) => l.phase, name: (g) => g },
   provider: { label: "Provider", groups: ["omlx", "mtplx", "ollama"], of: (l) => provider(l.config), name: (g) => PROVIDER_NAME[g] },
+  none: { label: "None", groups: [], of: () => "none", name: (g) => g },
 };
 const PROVIDER_NAME = { omlx: "oMLX", mtplx: "MTPLX", ollama: "Ollama" };
 
 function Queue({ q }) {
   const [open, setOpen] = useState(false);
-  // Chip color: by trial type (phase) or by provider; from ?color=, else the last choice in this browser.
+  // Chip color: by trial type (phase), by provider, or none; from ?color=, else the last choice in this browser.
   const [colorBy, setColorByState] = useState(() => {
     const v = PARAMS.get("color") || localStorage.getItem("queueColorBy");
     return v in COLOR_BY ? v : "phase";
@@ -190,7 +191,7 @@ function Queue({ q }) {
             {mode.name(g)}
           </span>
         ))}
-        <span className="muted">· ✓ done · ● running · ✕ failed · ○ to do</span>
+        <span className="muted">{mode.groups.length ? "· " : ""}✓ done · ● running · ✕ failed · ○ to do</span>
       </div>
       <div className="reps">
         {reps.map((rep) => {
