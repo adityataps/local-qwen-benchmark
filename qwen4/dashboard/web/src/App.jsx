@@ -149,9 +149,9 @@ const LINE_STATE = {
 };
 
 const COLOR_BY = {
+  none: { label: "None", groups: [], of: () => "none", name: (g) => g },
   phase: { label: "Trial type", groups: PHASES, of: (l) => l.phase, name: (g) => g },
   provider: { label: "Provider", groups: ["omlx", "mtplx", "ollama"], of: (l) => provider(l.config), name: (g) => PROVIDER_NAME[g] },
-  none: { label: "None", groups: [], of: () => "none", name: (g) => g },
 };
 const PROVIDER_NAME = { omlx: "oMLX", mtplx: "MTPLX", ollama: "Ollama" };
 
