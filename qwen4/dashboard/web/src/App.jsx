@@ -149,7 +149,7 @@ const LINE_STATE = {
 };
 
 const COLOR_BY = {
-  none: { label: "None", groups: [], of: () => "none", name: (g) => g },
+  none: { label: "None", groups: [], of: () => null, name: (g) => g },
   phase: { label: "Trial type", groups: PHASES, of: (l) => l.phase, name: (g) => g },
   provider: { label: "Provider", groups: ["omlx", "mtplx", "ollama"], of: (l) => provider(l.config), name: (g) => PROVIDER_NAME[g] },
 };
@@ -208,11 +208,14 @@ function Queue({ q }) {
               </div>
               <div className="cells">
                 {ls.map((l) => {
-                  const icon = LINE_STATE[l.state][1];
+                  const [tone, icon] = LINE_STATE[l.state];
+                  // "None": the original state-colored chip (green bar when done, blue and bold while
+                  // running, red when failed, faded to do). Otherwise the group color, with state as icon.
+                  const cls = colorBy === "none" ? `chip ${tone}` : `chip group-${mode.of(l)} state-${l.state}`;
                   return (
                     <span
                       key={l.name}
-                      className={`chip group-${mode.of(l)} state-${l.state}`}
+                      className={cls}
                       title={`${l.name}: ${l.units_done}/${l.units_total} units, ${l.state}`}
                     >
                       <span className="chip-icon">{icon}</span> {l.config}/{l.phase}

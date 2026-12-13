@@ -393,12 +393,6 @@ svg.key {
 .chip.group-ollama {
   --phase: var(--provider-ollama);
 }
-.chip.group-none {
-  --phase: transparent;
-}
-.chip.group-none.state-running {
-  outline-color: var(--ink-2);
-}
 .chip[class*="group-"] {
   box-shadow: inset 4px 0 0 var(--phase);
   background: color-mix(in srgb, var(--phase) 14%, var(--surface));
