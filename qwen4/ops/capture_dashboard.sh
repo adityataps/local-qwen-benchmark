@@ -60,7 +60,7 @@ post: "[[Qwen4 - Finding the Optimal Optimizer]]"
 ---
 # Qwen benchmark v2 - Dashboard screenshots
 
-Screenshots of the benchmark's status and results dashboard (\`qwen4/dashboard/\` in local-qwen-benchmark), captured automatically on $when, when the full run had finished $done of $total units. Results are from the full run only (repetition 1, and part of 2), so they're medians of one or two repetitions, not final numbers. For the post: [[Qwen4 - Finding the Optimal Optimizer]].
+Screenshots of the benchmark's status and results dashboard (\`qwen4/dashboard/\` in local-qwen-benchmark), captured automatically on $when, when the full run had finished $done of $total units. Results are from the full run only, as medians of the repetitions finished at that point, so they aren't final numbers. For the post: [[Qwen4 - Finding the Optimal Optimizer]].
 
 EOF
   for f in "$att"/"Qwen benchmark v2 - dashboard "*.png; do
