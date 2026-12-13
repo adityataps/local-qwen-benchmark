@@ -394,9 +394,9 @@ svg.key {
   --phase: var(--provider-ollama);
 }
 .chip[class*="group-"] {
-  box-shadow: inset 4px 0 0 var(--phase);
+  /* same 3px bar and padding as the state-colored chips, so both modes lay out identically */
+  box-shadow: inset 3px 0 0 var(--phase);
   background: color-mix(in srgb, var(--phase) 14%, var(--surface));
-  padding-left: 11px;
 }
 .chip.state-pending {
   background: color-mix(in srgb, var(--phase) 5%, var(--surface));
