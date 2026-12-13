@@ -85,6 +85,12 @@ down)
   if ollama_app_running; then
     touch "$ST/ollama-app-quit"; osascript -e 'quit app "Ollama"' 2>>"$LOG"
     for _ in $(seq 1 15); do port_free 11434 && break; sleep 2; done
+    # It can refuse the AppleScript quit ("User canceled", -128; seen 2026-12-11 and 2026-12-13). A plain
+    # SIGTERM to the app quits it and its server; `up` reopens it as for an AppleScript quit.
+    if ! port_free 11434 && ollama_app_running; then
+      log "Ollama.app refused the AppleScript quit; sending it SIGTERM"; pkill -TERM -x Ollama
+      for _ in $(seq 1 15); do port_free 11434 && break; sleep 1; done
+    fi
     port_free 11434 && log "Ollama.app quit (:11434 free)" \
       || log "WARNING: Ollama.app didn't quit (it can refuse an AppleScript quit): quit it from its menu bar icon; bench Server.start refuses to start while :11434 listens"
   fi
