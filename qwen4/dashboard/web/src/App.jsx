@@ -5,10 +5,11 @@
 //   only=status|results          show just the run sections (status, live, queue) or just the results
 //   phase=, cell=, metric=       the results view's starting picks (metric by key, see metrics.js)
 //   smoke=1|0                    start with or without the smoke run's results
+//   color=phase|provider         what the queue chips are colored by
 import { useState } from "react";
 import { usePoll } from "./api.js";
 import { LineChart, SeriesChart } from "./charts.jsx";
-import { CONFIG_ORDER, PHASES, cellOrder, duration, fmt, median, metricsFor, num, parseCell, seriesStyle } from "./metrics.js";
+import { CONFIG_ORDER, PHASES, cellOrder, duration, fmt, median, metricsFor, num, parseCell, provider, seriesStyle } from "./metrics.js";
 
 const PARAMS = new URLSearchParams(window.location.search);
 
@@ -147,20 +148,46 @@ const LINE_STATE = {
   pending: ["muted", "○"],
 };
 
+const COLOR_BY = {
+  phase: { label: "Trial type", groups: PHASES, of: (l) => l.phase, name: (g) => g },
+  provider: { label: "Provider", groups: ["omlx", "mtplx", "ollama"], of: (l) => provider(l.config), name: (g) => PROVIDER_NAME[g] },
+};
+const PROVIDER_NAME = { omlx: "oMLX", mtplx: "MTPLX", ollama: "Ollama" };
+
 function Queue({ q }) {
   const [open, setOpen] = useState(false);
+  // Chip color: by trial type (phase) or by provider; from ?color=, else the last choice in this browser.
+  const [colorBy, setColorByState] = useState(() => {
+    const v = PARAMS.get("color") || localStorage.getItem("queueColorBy");
+    return v in COLOR_BY ? v : "phase";
+  });
+  const setColorBy = (v) => {
+    setColorByState(v);
+    localStorage.setItem("queueColorBy", v);
+  };
   if (!q) return null;
   const reps = [...new Set(q.lines.map((l) => l.rep))];
+  const mode = COLOR_BY[colorBy];
   return (
     <section className="card">
       <div className="row between">
         <h2>Queue</h2>
-        <button onClick={() => setOpen(!open)}>{open ? "Hide lines" : "Show lines"}</button>
+        <div className="row">
+          <span className="muted small">Color by</span>
+          <div className="seg" role="group" aria-label="color chips by">
+            {Object.entries(COLOR_BY).map(([k, m]) => (
+              <button key={k} className={k === colorBy ? "on" : ""} onClick={() => setColorBy(k)}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <button onClick={() => setOpen(!open)}>{open ? "Hide lines" : "Show lines"}</button>
+        </div>
       </div>
-      <div className="row small phase-legend" aria-label="phase colors">
-        {PHASES.map((p) => (
-          <span key={p} className={`chip phase-${p}`}>
-            {p}
+      <div className="row small phase-legend" aria-label={`${mode.label} colors`}>
+        {mode.groups.map((g) => (
+          <span key={g} className={`chip group-${g}`}>
+            {mode.name(g)}
           </span>
         ))}
         <span className="muted">· ✓ done · ● running · ✕ failed · ○ to do</span>
@@ -184,7 +211,7 @@ function Queue({ q }) {
                   return (
                     <span
                       key={l.name}
-                      className={`chip phase-${l.phase} state-${l.state}`}
+                      className={`chip group-${mode.of(l)} state-${l.state}`}
                       title={`${l.name}: ${l.units_done}/${l.units_total} units, ${l.state}`}
                     >
                       <span className="chip-icon">{icon}</span> {l.config}/{l.phase}

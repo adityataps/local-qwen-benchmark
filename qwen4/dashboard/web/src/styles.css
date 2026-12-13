@@ -21,9 +21,9 @@
   --provider-omlx: #257de0;
   --provider-mtplx: #f47230;
   --provider-ollama: #00b894;
-  --phase-prefill: #6a4ce2;
-  --phase-decode: #ee7fac;
-  --phase-agent: #f2a600;
+  --phase-prefill: #7b61e8;
+  --phase-decode: #c8577f;
+  --phase-agent: #b07d12;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -42,9 +42,9 @@
     --provider-omlx: #338ced;
     --provider-mtplx: #e76624;
     --provider-ollama: #00a888;
-    --phase-prefill: #9887ef;
-    --phase-decode: #e24d8b;
-    --phase-agent: #d28e05;
+    --phase-prefill: #9a8af0;
+    --phase-decode: #d9709a;
+    --phase-agent: #bb8a2c;
   }
 }
 
@@ -377,17 +377,27 @@ svg.key {
   display: inline-block;
 }
 
-/* queue chips: phase is the color (left bar and tint); state is the icon and text weight */
-.chip.phase-prefill {
+/* queue chips: the group (trial type or provider) is the color, as a left bar and tint; state is the
+   icon and text weight. Provider colors are the charts' provider colors, so both read the same way. */
+.chip.group-prefill {
   --phase: var(--phase-prefill);
 }
-.chip.phase-decode {
+.chip.group-decode {
   --phase: var(--phase-decode);
 }
-.chip.phase-agent {
+.chip.group-agent {
   --phase: var(--phase-agent);
 }
-.chip[class*="phase-"] {
+.chip.group-omlx {
+  --phase: var(--provider-omlx);
+}
+.chip.group-mtplx {
+  --phase: var(--provider-mtplx);
+}
+.chip.group-ollama {
+  --phase: var(--provider-ollama);
+}
+.chip[class*="group-"] {
   box-shadow: inset 4px 0 0 var(--phase);
   background: color-mix(in srgb, var(--phase) 14%, var(--surface));
   padding-left: 11px;
