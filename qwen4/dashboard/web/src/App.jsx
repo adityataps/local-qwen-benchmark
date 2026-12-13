@@ -157,6 +157,14 @@ function Queue({ q }) {
         <h2>Queue</h2>
         <button onClick={() => setOpen(!open)}>{open ? "Hide lines" : "Show lines"}</button>
       </div>
+      <div className="row small phase-legend" aria-label="phase colors">
+        {PHASES.map((p) => (
+          <span key={p} className={`chip phase-${p}`}>
+            {p}
+          </span>
+        ))}
+        <span className="muted">· ✓ done · ● running · ✕ failed · ○ to do</span>
+      </div>
       <div className="reps">
         {reps.map((rep) => {
           const ls = q.lines.filter((l) => l.rep === rep);
@@ -172,10 +180,14 @@ function Queue({ q }) {
               </div>
               <div className="cells">
                 {ls.map((l) => {
-                  const [tone, icon] = LINE_STATE[l.state];
+                  const icon = LINE_STATE[l.state][1];
                   return (
-                    <span key={l.name} className={`chip ${tone}`} title={`${l.name}: ${l.units_done}/${l.units_total} units, ${l.state}`}>
-                      {icon} {l.config}/{l.phase}
+                    <span
+                      key={l.name}
+                      className={`chip phase-${l.phase} state-${l.state}`}
+                      title={`${l.name}: ${l.units_done}/${l.units_total} units, ${l.state}`}
+                    >
+                      <span className="chip-icon">{icon}</span> {l.config}/{l.phase}
                     </span>
                   );
                 })}

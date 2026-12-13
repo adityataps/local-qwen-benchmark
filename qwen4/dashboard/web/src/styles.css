@@ -21,6 +21,9 @@
   --provider-omlx: #257de0;
   --provider-mtplx: #f47230;
   --provider-ollama: #00b894;
+  --phase-prefill: #6a4ce2;
+  --phase-decode: #ee7fac;
+  --phase-agent: #f2a600;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -39,6 +42,9 @@
     --provider-omlx: #338ced;
     --provider-mtplx: #e76624;
     --provider-ollama: #00a888;
+    --phase-prefill: #9887ef;
+    --phase-decode: #e24d8b;
+    --phase-agent: #d28e05;
   }
 }
 
@@ -369,4 +375,37 @@ svg.key {
   height: 12px;
   flex: none;
   display: inline-block;
+}
+
+/* queue chips: phase is the color (left bar and tint); state is the icon and text weight */
+.chip.phase-prefill {
+  --phase: var(--phase-prefill);
+}
+.chip.phase-decode {
+  --phase: var(--phase-decode);
+}
+.chip.phase-agent {
+  --phase: var(--phase-agent);
+}
+.chip[class*="phase-"] {
+  box-shadow: inset 4px 0 0 var(--phase);
+  background: color-mix(in srgb, var(--phase) 14%, var(--surface));
+  padding-left: 11px;
+}
+.chip.state-pending {
+  background: color-mix(in srgb, var(--phase) 5%, var(--surface));
+  color: var(--ink-2);
+}
+.chip.state-running {
+  font-weight: 600;
+  outline: 2px solid var(--phase);
+  outline-offset: 1px;
+}
+.chip.state-failed .chip-icon {
+  color: var(--critical);
+  font-weight: 700;
+}
+.phase-legend {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
