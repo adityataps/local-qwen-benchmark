@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The page has its own light and dark themes (validated series colors in each). This tells browsers
+         so, and keeps Dark Reader-style recoloring (Firefox night mode on iOS is built on it) from
+         rewriting the series colors into one tone. -->
+    <meta name="color-scheme" content="light dark" />
+    <meta name="darkreader-lock" />
     <title>qwen4 benchmark</title>
   </head>
   <body>

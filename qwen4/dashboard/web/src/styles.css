@@ -415,3 +415,15 @@ svg.key {
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+
+/* Forced colors (Firefox "Override colors", Windows high contrast) repaint every stroke in one text
+   color, so lines and chips lose the color that tells them apart. Keep the data colors there: the
+   charts already pair color with dash, marker and a legend, and the page's own dark theme covers
+   dark mode. Text and controls around them still follow the forced palette. */
+@media (forced-colors: active) {
+  .chart svg,
+  svg.key,
+  .chip {
+    forced-color-adjust: none;
+  }
+}
