@@ -26,6 +26,43 @@ export const NEWER_VERSION = new Set(["omlx086rc2-lmtp", "omlx086rc2-dflash", "m
 
 export const PHASES = ["prefill", "decode", "agent"];
 
+/** Each newer-version config and the first-run config it upgrades. */
+export const UPGRADE_OF = {
+  "omlx086rc2-lmtp": "omlx-lmtp",
+  "omlx086rc2-dflash": "omlx-dflash",
+  "mtplx301-mtp": "mtplx-mtp",
+  "mtplx301-dflash": "mtplx-dflash",
+};
+/** Configs added on 2026-12-13, after the first run: the upgrades plus Ollama DFlash. */
+const ADDED = new Set([...Object.keys(UPGRADE_OF), "ollama-dflash"]);
+/** Configs a newer version of the same runtime and speculation replaces (0.8.5 by 0.8.6rc1 by rc2). */
+const SUPERSEDED = new Set([...Object.values(UPGRADE_OF), "omlx085-lmtp"]);
+
+/** A config's speculation: "off", "mtp" (oMLX Lightning MTP included) or "dflash". */
+export function speculation(config) {
+  const variant = config.split("-").slice(1).join("-");
+  return variant === "lmtp" ? "mtp" : variant;
+}
+
+/**
+ * Line presets for the results charts: which configs to show. `group` heads the option group in the menu.
+ * A preset only narrows the lines; each line can still be hidden from the legend.
+ */
+export const LINE_PRESETS = [
+  { key: "all", label: "All lines", has: () => true },
+  { key: "omlx", group: "Provider", label: "oMLX", has: (c) => provider(c) === "omlx" },
+  { key: "mtplx", group: "Provider", label: "MTPLX", has: (c) => provider(c) === "mtplx" },
+  { key: "ollama", group: "Provider", label: "Ollama", has: (c) => provider(c) === "ollama" },
+  { key: "spec-off", group: "Speculative decoding", label: "Off", has: (c) => speculation(c) === "off" },
+  { key: "spec-mtp", group: "Speculative decoding", label: "MTP (incl. oMLX Lightning MTP)", has: (c) => speculation(c) === "mtp" },
+  { key: "spec-dflash", group: "Speculative decoding", label: "DFlash", has: (c) => speculation(c) === "dflash" },
+  { key: "spec-vs-off", group: "Speculative decoding", label: "oMLX: off vs MTP vs DFlash (rc1)", has: (c) => ["omlx-off", "omlx-lmtp", "omlx-dflash"].includes(c) },
+  { key: "first", group: "Runtime version", label: "First run only (Dec 12)", has: (c) => !ADDED.has(c) },
+  { key: "upgrades", group: "Runtime version", label: "Upgrades: before vs after", has: (c) => c in UPGRADE_OF || Object.values(UPGRADE_OF).includes(c) },
+  { key: "newest", group: "Runtime version", label: "Newest version of each", has: (c) => !SUPERSEDED.has(c) },
+  { key: "omlx-lmtp-versions", group: "Runtime version", label: "oMLX Lightning MTP: 0.8.5 vs rc1 vs rc2", has: (c) => ["omlx085-lmtp", "omlx-lmtp", "omlx086rc2-lmtp"].includes(c) },
+];
+
 const med = (s, k) => s.latency?.[k]?.median ?? null;
 
 /** Tokens per verify step, from whichever runtime's block the spec stats hold. */

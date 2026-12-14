@@ -5,11 +5,12 @@
 //   only=status|results          show just the run sections (status, live, queue) or just the results
 //   phase=, cell=, metric=       the results view's starting picks (metric by key, see metrics.js)
 //   smoke=1|0                    start with or without the smoke run's results
+//   lines=<preset key>           the results charts' line preset (see LINE_PRESETS in metrics.js)
 //   color=phase|provider|none    what the queue chips are colored by
 import { useState } from "react";
 import { usePoll } from "./api.js";
 import { LineChart, SeriesChart } from "./charts.jsx";
-import { CONFIG_ORDER, PHASES, cellOrder, duration, fmt, median, metricsFor, num, parseCell, provider, seriesStyle } from "./metrics.js";
+import { CONFIG_ORDER, LINE_PRESETS, PHASES, cellOrder, duration, fmt, median, metricsFor, num, parseCell, provider, seriesStyle } from "./metrics.js";
 
 const PARAMS = new URLSearchParams(window.location.search);
 
@@ -278,6 +279,16 @@ function Results({ summaries }) {
   const metrics = metricsFor(phase);
   const [metricKey, setMetricKey] = useState(PARAMS.get("metric"));
   const metric = metrics.find((m) => m.key === metricKey) || metrics[0];
+  // Line preset: from ?lines=, else the last choice in this browser, else all lines.
+  const [presetKey, setPresetKey] = useState(() => {
+    const v = PARAMS.get("lines") || localStorage.getItem("linePreset");
+    return LINE_PRESETS.some((p) => p.key === v) ? v : "all";
+  });
+  const preset = LINE_PRESETS.find((p) => p.key === presetKey);
+  const pickPreset = (k) => {
+    setPresetKey(k);
+    localStorage.setItem("linePreset", k);
+  };
   // Filters start from the URL: a cell= (as the screenshots use) or conc=, think=, env=.
   const [picks, setPicks] = useState(() => {
     const fromCell = PARAMS.get("cell") ? parseCell(PARAMS.get("cell")) : {};
@@ -286,7 +297,9 @@ function Results({ summaries }) {
     return out;
   });
   const axis = AXES[phase];
-  const phasePool = pool.filter((s) => s.unit.phase === phase).map((s) => ({ s, c: parseCell(s.unit.cell) }));
+  const phasePool = pool
+    .filter((s) => s.unit.phase === phase && preset.has(s.unit.config))
+    .map((s) => ({ s, c: parseCell(s.unit.cell) }));
 
   // Each filter's options, and its value: the pick if that option exists, else the first option.
   const options = {};
@@ -346,9 +359,30 @@ function Results({ summaries }) {
             </option>
           ))}
         </select>
+        <label className="small preset">
+          Lines{" "}
+          <select value={presetKey} onChange={(e) => pickPreset(e.target.value)} aria-label="line preset">
+            {LINE_PRESETS.filter((p) => !p.group).map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.label}
+              </option>
+            ))}
+            {[...new Set(LINE_PRESETS.map((p) => p.group).filter(Boolean))].map((g) => (
+              <optgroup key={g} label={g}>
+                {LINE_PRESETS.filter((p) => p.group === g).map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
       </div>
       {!xs.length ? (
-        <p className="muted">No {showSmoke ? "smoke" : "full-run"} results for this phase yet.</p>
+        <p className="muted">
+          No {showSmoke ? "smoke" : "full-run"} results for this phase{presetKey === "all" ? "" : ` in “${preset.label}”`} yet.
+        </p>
       ) : (
         <>
           <h3>
@@ -357,8 +391,8 @@ function Results({ summaries }) {
             <span className="muted small"> ({metric.better} is better{showSmoke ? "; smoke run, one sample" : "; median of repetitions"})</span>
           </h3>
           <p className="muted small legend-note">Color: provider (oMLX, MTPLX, Ollama). Line and marker: speculation (dotted ● off, solid ■ MTP, dashed ▲ DFlash, dash-dot ◆ oMLX 0.8.5). Hollow marker: newer runtime version (oMLX 0.8.6rc2, MTPLX 3.0.1).</p>
-          <SeriesChart xs={xs} series={series} xTitle={axis.title} unit={metric.unit} digits={metric.digits} />
-          <ResultTable pool={pool} phase={phase} metrics={metrics} />
+          <SeriesChart key={presetKey} xs={xs} series={series} xTitle={axis.title} unit={metric.unit} digits={metric.digits} />
+          <ResultTable pool={pool.filter((s) => preset.has(s.unit.config))} phase={phase} metrics={metrics} />
         </>
       )}
     </section>
