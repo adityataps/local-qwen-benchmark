@@ -64,15 +64,17 @@ down)
   if [ -f "$ST/window-open" ] && [ -s "$ST/openclaw-suspension-ids" ]; then
     log "== down (window already open: keeping the current OpenClaw suspension and its renewer)"
   else
-  touch "$ST/window-open"
-  log "== down"
+  # The file holds this window's id: a watchdog or renewer from an earlier window, still in its sleep
+  # when this one opens, sees a different id and exits instead of acting on this window.
+  win="window-$(date +%s)-$$"; echo "$win" >"$ST/window-open"
+  log "== down ($win)"
   # OpenClaw's suspension is a short lease (it lapsed after ~2 min on 2026-12-04), so a detached
   # renewer re-issues it with the same request id every 45 s while the window is open. Every
   # suspension id ever returned is recorded, and `up` resumes all of them.
   rid="bench-window-$(date +%s)"; echo "$rid" >"$ST/openclaw-request-id"; : >"$ST/openclaw-suspension-ids"
   suspend_once "$rid" 300 && log "OpenClaw gateway suspended ($(tail -1 "$ST/openclaw-suspension-ids"), expires $(cat "$ST/openclaw-expires"))" \
     || log "WARNING: OpenClaw suspend gave no id: $(head -c 300 "$ST/openclaw-suspend.json")"
-  nohup bash -c "while [ -f '$ST/window-open' ]; do sleep 45; [ -f '$ST/window-open' ] && '$0' renew; done" >/dev/null 2>&1 &
+  nohup bash -c "while [ \"\$(cat '$ST/window-open' 2>/dev/null)\" = '$win' ]; do sleep 45; [ \"\$(cat '$ST/window-open' 2>/dev/null)\" = '$win' ] && '$0' renew; done" >/dev/null 2>&1 &
   log "OpenClaw suspension renewer started (pid $!)"
   fi
   for _ in 1 2 3; do hd="$(hermes_domain)" || break; launchctl bootout "$hd/$HERMES_LABEL" 2>>"$LOG"; touch "$ST/hermes-stopped"; log "Hermes gateway stopped ($hd)"; sleep 1; done
@@ -132,11 +134,16 @@ renew)  # called by the renewer started in `down`
     || log "WARNING: OpenClaw suspension renewal failed: $(head -c 200 "$ST/openclaw-suspend.json")" ;;
 watchdog)
   hours="${2:-4}"; deadline=$(( $(date +%s) + hours * 3600 ))
+  # Bound to the window open now: on 2026-12-13 a smoke window's watchdog outlived its window, saw the
+  # next window's file and restored production 1.6 h into the full run.
+  win="$(cat "$ST/window-open" 2>/dev/null)"
+  [ -z "$win" ] && { log "watchdog not armed: no window is open"; exit 0; }
   echo "$deadline" >"$ST/watchdog-deadline"
-  nohup bash -c "while [ \$(date +%s) -lt $deadline ]; do sleep 60; [ -f '$ST/window-open' ] || exit 0; done
-    [ -f '$ST/window-open' ] && { echo \"\$(date '+%F %T') watchdog deadline reached: restoring\" >>'$LOG'; '$0' up --force; }" \
+  same="[ \"\$(cat '$ST/window-open' 2>/dev/null)\" = '$win' ]"
+  nohup bash -c "while [ \$(date +%s) -lt $deadline ]; do sleep 60; $same || exit 0; done
+    $same && { echo \"\$(date '+%F %T') watchdog deadline reached for $win: restoring\" >>'$LOG'; '$0' up --force; }" \
     >/dev/null 2>&1 &
-  log "watchdog armed: restores prod at $(date -r $deadline '+%F %T') unless 'up' runs first (pid $!)" ;;
+  log "watchdog armed for $win: restores prod at $(date -r $deadline '+%F %T') unless 'up' runs first (pid $!)" ;;
 hold)    touch "$ST/hold"; log "== hold: plain 'up' does nothing until 'release'" ;;
 release) rm -f "$ST/hold"; log "== release: 'up' restores production again" ;;
 status)
