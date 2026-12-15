@@ -85,12 +85,12 @@ class UnitsTest(unittest.TestCase):
             self.assertGreater(s["machine"]["samples"], 0)
             if shutil.which("footprint"):  # process sampling needs macOS's footprint tool
                 self.assertIn("server", s["process"])
-            rows = [json.loads(x) for x in (u / "process.jsonl").read_text().splitlines()]
-            # The server (fake server + its child, 2 processes) is this process's child but counts only as
-            # "server". The client keeps itself and the fake macmon (a shell and its sleep): at most 4, where
-            # counting the server too would give 5 or more.
-            self.assertEqual({r["server"]["pids"] for r in rows}, {2})
-            self.assertLessEqual(max(r["client"]["pids"] for r in rows), 4)
+                rows = [json.loads(x) for x in (u / "process.jsonl").read_text().splitlines()]
+                # The server (fake server + its child, 2 processes) is this process's child but counts only
+                # as "server". The client keeps itself and the fake macmon (a shell and its sleep): at most 4,
+                # where counting the server too would give 5 or more.
+                self.assertEqual({r["server"]["pids"] for r in rows}, {2})
+                self.assertLessEqual(max(r["client"]["pids"] for r in rows), 4)
             self.assertEqual(s["server"]["workdir"], str(Path(out["server"]).relative_to(servers.SERVERS_DIR)))
             self.assertEqual(len(s["requests"]), 4)
         self.assertEqual(set(units.durations()), set(out["done"]))
