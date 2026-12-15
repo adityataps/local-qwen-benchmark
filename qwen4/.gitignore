@@ -1,0 +1,4 @@
+
+# Smoke-test output (repetition 0) stays local; the smoke queues and notebooks are committed.
+/results/v2/**/r0.json
+/notebooks/*/out/*-r0.ipynb
