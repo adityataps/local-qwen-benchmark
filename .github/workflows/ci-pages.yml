@@ -1,0 +1,82 @@
+# CI for the repository, and the public results page on GitHub Pages.
+#
+#   check   every push and pull request: Ruff (lint and format) and the qwen4 unit tests
+#   build   the results-only dashboard (qwen4/dashboard/web, static mode) plus its data snapshot
+#           (qwen4/dashboard/export.py, from the committed qwen4/results/v2/)
+#   deploy  pushes to main only: publishes the build to https://adityataps.github.io/local-qwen-benchmark/
+#
+# The public page shows results charts and tables only. Run status, live readings and the queue stay on
+# the Mac Studio's dashboard (port 8790); nothing from qwen4/runs/ or qwen4/private/ is in the repository.
+name: CI and Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # never cut a deploy short
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Ruff
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Unit tests
+        working-directory: qwen4
+        # unittest discover can't import the tests (bench/tests isn't a top-level package), so list them.
+        run: >
+          uv run python -m unittest
+          bench.tests.test_client bench.tests.test_dashboard bench.tests.test_make_notebooks
+          bench.tests.test_run_queue bench.tests.test_servers bench.tests.test_telemetry
+          bench.tests.test_units bench.tests.test_workloads
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: qwen4/dashboard/web/package-lock.json
+      - name: Build the results-only page
+        working-directory: qwen4/dashboard/web
+        run: |
+          npm ci
+          npm run build:static
+      - name: Export the results snapshot
+        working-directory: qwen4
+        run: uv run python -m dashboard.export dashboard/web/dist-static
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: qwen4/dashboard/web/dist-static
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
