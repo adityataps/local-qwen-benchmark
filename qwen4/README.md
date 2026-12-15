@@ -2,7 +2,14 @@
 
 Which runtime should serve Qwen4-35B-A3B to the home lab's two agents, **OpenClaw** and **Hermes**, on the Mac Studio (M4 Max, 128 GB)? This benchmark compares **oMLX**, **MTPLX** and **Ollama**, each in its fastest form (MTP or DFlash2 speculative decoding, batching) and with speculation off as a reference. It measures prefill speed, decode speed and throughput with 1, 2 and 4 requests at once, plus power, temperature, memory and speculation acceptance.
 
-**Status: second wave queued.** The full run of the first eight configs finished on 2026-12-13 at 06:07 (56 notebook runs, 558 units, no failures, about 26.5 h); per-unit summaries are in [`results/v2/`](results/v2/). On 2026-12-13 five configs were added (design doc, section 2.2), and they run every phase three times in the same queue. The analysis comes after. The first Qwen4 study (Dec 4–6), whose winner production runs today, is archived in [`../qwen4-v1-archive/`](../qwen4-v1-archive/README.md).
+**Status: both runs done; the analysis is next.** The first run (eight configs) finished on 2026-12-13 and the second (five configs added that day, design doc section 2.2) on 2026-12-14 at 18:43: 1008 units, 101 notebook runs, no failures. Per-unit summaries are in [`results/v2/`](results/v2/). Headline readings (medians of three repetitions):
+
+- **oMLX leads every phase.** rc2 DFlash decodes one request fastest (165 tok/s against 118 with speculation off). At four requests at once oMLX has the highest throughput (about 200–210 tok/s total) and the fastest prefill (about 1,625 tok/s at 100K). It gets 99–100% cache hits with four agent conversations, at about 65 GB peak memory.
+- **Speculation helps only one request at a time:** at four at once, `omlx-off` is as fast as any speculative config.
+- **MTPLX 3.0.1 decodes 50–60% faster than 3.0.0** (same acceptance, cheaper steps). At four agent conversations its cache still serves only 13–26% of each Hermes prompt (time to first token 85–100 s), and its prefill falls to about 730 tok/s at 100K.
+- **Ollama keeps agent time to first token at 0.4–0.5 s,** but decodes 25–35% slower than oMLX.
+
+The first Qwen4 study (Dec 4–6), whose winner production runs today, is archived in [`../qwen4-v1-archive/`](../qwen4-v1-archive/README.md).
 
 Start with the design: [`docs/Qwen4 - Benchmark v2 Design.md`](docs/Qwen4%20-%20Benchmark%20v2%20Design.md). It covers the configs compared, the three tests, the fixed settings, the run structure, and every decision with its reason.
 
