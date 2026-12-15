@@ -83,7 +83,8 @@ class UnitsTest(unittest.TestCase):
             s = json.loads(committed)
             self.assertEqual((s["counts"]["measured"], s["counts"]["ok"]), (4, 4))
             self.assertEqual(s["totals"]["completion_tokens"], 12)
-            self.assertGreater(s["machine"]["samples"], 0)
+            machine = (u / "machine.jsonl").read_text() if (u / "machine.jsonl").exists() else "<no machine.jsonl>"
+            self.assertGreater(s["machine"]["samples"], 0, f"window {s['window']}; machine.jsonl: {machine[:600]}")
             if shutil.which("footprint"):  # process sampling needs macOS's footprint tool
                 self.assertIn("server", s["process"])
                 rows = [json.loads(x) for x in (u / "process.jsonl").read_text().splitlines()]
