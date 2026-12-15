@@ -6,7 +6,6 @@ uv run python -m unittest discover -s bench/tests      (from qwen4/)
 import http.server
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -155,7 +154,6 @@ class ProcessTest(unittest.TestCase):
         )
         self.assertEqual(telemetry._parse_footprint(text), {7991: 23236143160, 5: 2654640})
 
-    @unittest.skipUnless(shutil.which("footprint"), "needs macOS's footprint tool")
     def test_samples_a_real_process_tree(self):
         """This process, with a child: both counted, a real footprint, CPU use from the second row on."""
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])

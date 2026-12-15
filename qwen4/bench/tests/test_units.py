@@ -18,8 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # for fakes
 from bench import client, servers, units, workloads  # noqa: E402
 from fakes import FAKE, free_port  # noqa: E402
 
-# Every 10 ms: a unit against the fake server lasts only milliseconds, and a slower fake can miss its window.
-FAKE_MACMON = ["sh", "-c", 'while :; do echo \'{"all_power": 30.0, "sys_power": 50.0}\'; sleep 0.01; done']
+FAKE_MACMON = ["sh", "-c", 'while :; do echo \'{"all_power": 30.0, "sys_power": 50.0}\'; sleep 0.2; done']
 
 
 def req(job, max_tokens=8):
@@ -83,16 +82,14 @@ class UnitsTest(unittest.TestCase):
             s = json.loads(committed)
             self.assertEqual((s["counts"]["measured"], s["counts"]["ok"]), (4, 4))
             self.assertEqual(s["totals"]["completion_tokens"], 12)
-            machine = (u / "machine.jsonl").read_text() if (u / "machine.jsonl").exists() else "<no machine.jsonl>"
-            self.assertGreater(s["machine"]["samples"], 0, f"window {s['window']}; machine.jsonl: {machine[:600]}")
-            if shutil.which("footprint"):  # process sampling needs macOS's footprint tool
-                self.assertIn("server", s["process"])
-                rows = [json.loads(x) for x in (u / "process.jsonl").read_text().splitlines()]
-                # The server (fake server + its child, 2 processes) is this process's child but counts only
-                # as "server". The client keeps itself and the fake macmon (a shell and its sleep): at most 4,
-                # where counting the server too would give 5 or more.
-                self.assertEqual({r["server"]["pids"] for r in rows}, {2})
-                self.assertLessEqual(max(r["client"]["pids"] for r in rows), 4)
+            self.assertGreater(s["machine"]["samples"], 0)
+            self.assertIn("server", s["process"])
+            rows = [json.loads(x) for x in (u / "process.jsonl").read_text().splitlines()]
+            # The server (fake server + its child, 2 processes) is this process's child but counts only as
+            # "server". The client keeps itself and the fake macmon (a shell and its sleep): at most 4, where
+            # counting the server too would give 5 or more.
+            self.assertEqual({r["server"]["pids"] for r in rows}, {2})
+            self.assertLessEqual(max(r["client"]["pids"] for r in rows), 4)
             self.assertEqual(s["server"]["workdir"], str(Path(out["server"]).relative_to(servers.SERVERS_DIR)))
             self.assertEqual(len(s["requests"]), 4)
         self.assertEqual(set(units.durations()), set(out["done"]))
@@ -151,7 +148,6 @@ class UnitsTest(unittest.TestCase):
         self.assertTrue((u.dir / "requests.jsonl").exists())
         self.assertEqual(json.loads(u.summary_path.read_text())["counts"]["errors"], {"http": 1})
 
-    @unittest.skipUnless(shutil.which("footprint"), "needs macOS's footprint tool")
     def test_dashboard_process_sampled(self):
         """A live pid in runs/v2/dashboard.pid is sampled as "dashboard"; a dead one is ignored."""
         units._workload = self.batches_workload
