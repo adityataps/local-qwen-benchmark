@@ -73,6 +73,17 @@ function tokensPerStep(s) {
   return null;
 }
 
+/**
+ * Milliseconds per decode step for one request, derived from the summary: tokens per step over the
+ * median decode speed. With speculation off a step is one token. Separates what a step costs (the
+ * runtime's execution) from how many tokens it yields (the drafter's acceptance).
+ */
+function msPerStep(s) {
+  const tps = med(s, "decode_tps");
+  const k = speculation(s.unit?.config ?? "") === "off" ? 1 : tokensPerStep(s);
+  return tps > 0 && k > 0 ? (1000 * k) / tps : null;
+}
+
 const SPEED = {
   prefill: [
     { key: "prefill_tps", label: "Prefill throughput", unit: "tok/s", digits: 0, better: "higher", get: (s) => s.totals?.prefill_tps },
@@ -82,6 +93,7 @@ const SPEED = {
     { key: "decode_tps", label: "Decode speed per request, median", unit: "tok/s", digits: 1, better: "higher", get: (s) => med(s, "decode_tps") },
     { key: "total_tps", label: "Total output throughput", unit: "tok/s", digits: 1, better: "higher", get: (s) => s.totals?.completion_tps },
     { key: "tps", label: "Tokens per verify step", unit: "", digits: 2, better: "higher", get: tokensPerStep },
+    { key: "ms_step", label: "Time per decode step", unit: "ms", digits: 1, better: "lower", get: msPerStep },
   ],
   agent: [
     { key: "total_tps", label: "Total output throughput", unit: "tok/s", digits: 1, better: "higher", get: (s) => s.totals?.completion_tps },
@@ -89,6 +101,7 @@ const SPEED = {
     { key: "wall", label: "Time for the whole cell", unit: "min", digits: 1, better: "lower", get: (s) => (s.totals?.wall_s ?? NaN) / 60 },
     { key: "decode_tps", label: "Decode speed per request, median", unit: "tok/s", digits: 1, better: "higher", get: (s) => med(s, "decode_tps") },
     { key: "tps", label: "Tokens per verify step", unit: "", digits: 2, better: "higher", get: tokensPerStep },
+    { key: "ms_step", label: "Time per decode step", unit: "ms", digits: 1, better: "lower", get: msPerStep },
   ],
 };
 
