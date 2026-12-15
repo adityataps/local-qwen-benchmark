@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # for fakes
 from bench import client, servers, units, workloads  # noqa: E402
 from fakes import FAKE, free_port  # noqa: E402
 
-FAKE_MACMON = ["sh", "-c", 'while :; do echo \'{"all_power": 30.0, "sys_power": 50.0}\'; sleep 0.2; done']
+# Every 10 ms: a unit against the fake server lasts only milliseconds, and a slower fake can miss its window.
+FAKE_MACMON = ["sh", "-c", 'while :; do echo \'{"all_power": 30.0, "sys_power": 50.0}\'; sleep 0.01; done']
 
 
 def req(job, max_tokens=8):
