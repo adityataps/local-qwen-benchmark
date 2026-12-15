@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the qwen4/ folder
 
 from bench import units  # noqa: E402
-from dashboard import server  # noqa: E402
+from dashboard import export, server  # noqa: E402
 
 SECRET = "SECRET-REPLY " * 40
 
@@ -102,6 +102,19 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(len(s), 1)
         self.assertNotIn("requests", s[0])
         self.assertNotIn("note", s[0])
+
+    def test_static_export_has_results_only(self):
+        """The public snapshot holds the scrubbed results and its meta record: no status, queue or text."""
+        out = self.dir / "static"
+        meta = export.export(out)
+        self.assertEqual(sorted(p.name for p in (out / "api").iterdir()), ["meta.json", "results.json"])
+        body = (out / "api/results.json").read_text()
+        self.assertNotIn("SECRET-REPLY", body)
+        s = json.loads(body)["summaries"]
+        self.assertEqual(len(s), 1)
+        self.assertNotIn("requests", s[0])
+        self.assertEqual(meta["summaries"], 1)
+        self.assertEqual(json.loads((out / "api/meta.json").read_text())["summaries"], 1)
 
     def test_tail_skips_cut_first_line(self):
         """Reading only the end of a file drops the partial first line."""

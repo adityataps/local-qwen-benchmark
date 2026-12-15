@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 /**
  * Poll a JSON endpoint.
  * @param {string} path - e.g. "/api/status"
- * @param {number} everyMs - poll interval
+ * @param {number} everyMs - poll interval; 0 fetches once
  * @returns {{data: any, error: string|null, loading: boolean}}
  */
 export function usePoll(path, everyMs) {
@@ -22,7 +22,7 @@ export function usePoll(path, everyMs) {
       } catch (e) {
         if (alive) setState((s) => ({ ...s, error: String(e.message || e), loading: false }));
       }
-      if (alive) timer = setTimeout(tick, document.hidden ? everyMs * 4 : everyMs);
+      if (alive && everyMs) timer = setTimeout(tick, document.hidden ? everyMs * 4 : everyMs);
     };
     tick();
     return () => {
