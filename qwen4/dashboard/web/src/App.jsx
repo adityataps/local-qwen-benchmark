@@ -7,14 +7,56 @@
 //   smoke=1|0                    start with or without the smoke run's results
 //   lines=<preset key>           the results charts' line preset (see LINE_PRESETS in metrics.js)
 //   color=phase|provider|none    what the queue chips are colored by
+//
+// Static mode (`npm run build:static`, VITE_STATIC=1) is the public results-only page on GitHub Pages: it reads
+// api/results.json and api/meta.json once (written by dashboard/export.py) and shows no status, live
+// readings or queue.
 import { useState } from "react";
 import { usePoll } from "./api.js";
 import { LineChart, SeriesChart } from "./charts.jsx";
 import { CONFIG_ORDER, LINE_PRESETS, PHASES, cellOrder, duration, fmt, median, metricsFor, num, parseCell, provider, seriesStyle } from "./metrics.js";
 
 const PARAMS = new URLSearchParams(window.location.search);
+const STATIC = import.meta.env.VITE_STATIC === "1";
+const REPO = "https://github.com/adityataps/local-qwen-benchmark";
 
 export default function App() {
+  return STATIC ? <PublicApp /> : <LiveApp />;
+}
+
+/** The public page: results only, from the static snapshot next to the page. */
+function PublicApp() {
+  const results = usePoll("api/results.json", 0);
+  const meta = usePoll("api/meta.json", 0);
+  const m = meta.data;
+  return (
+    <main>
+      <header>
+        <h1>Qwen4 serving benchmark</h1>
+        {results.error && <span className="badge critical">✕ couldn't load the results: {results.error}</span>}
+      </header>
+      <p className="intro">
+        Qwen4-35B-A3B served by oMLX, MTPLX and Ollama on a Mac Studio (M4 Max, 128 GB): prefill, decode and
+        agent workloads at 1, 2 and 4 requests at once, each with its speculative decoding. Values are medians of
+        three repetitions. Method, configs and code: <a href={`${REPO}/tree/main/qwen4`}>the repository</a>.
+        {m?.commit && (
+          <span className="muted">
+            {" "}
+            Snapshot of {m.summaries} unit summaries from commit{" "}
+            <a href={`${REPO}/commit/${m.commit}`}>
+              <code>{m.commit.slice(0, 7)}</code>
+            </a>
+            , {new Date(m.generated * 1000).toISOString().slice(0, 10)}.
+          </span>
+        )}
+      </p>
+      <Results summaries={results.data?.summaries || []} />
+    </main>
+  );
+}
+
+/** The dashboard on the Mac Studio: run status, live readings, queue and results, polled from the backend. */
+function LiveApp() {
   const status = usePoll("/api/status", 3000);
   const queue = usePoll("/api/queue", 10000);
   const results = usePoll("/api/results", 30000);
@@ -272,6 +314,7 @@ const sizeK = (s) => parseInt(s, 10);
 
 function Results({ summaries }) {
   const hasFull = summaries.some((s) => s.unit.rep > 0);
+  const hasSmoke = summaries.some((s) => s.unit.rep === 0);
   const [smoke, setSmoke] = useState(PARAMS.has("smoke") ? PARAMS.get("smoke") === "1" : null);
   const showSmoke = smoke ?? !hasFull;
   const pool = summaries.filter((s) => (showSmoke ? s.unit.rep === 0 : s.unit.rep > 0));
@@ -331,9 +374,11 @@ function Results({ summaries }) {
     <section className="card">
       <div className="row between">
         <h2>Results</h2>
-        <label className="small">
-          <input type="checkbox" checked={showSmoke} onChange={(e) => setSmoke(e.target.checked)} /> Smoke run (repetition 0)
-        </label>
+        {hasSmoke && (
+          <label className="small">
+            <input type="checkbox" checked={showSmoke} onChange={(e) => setSmoke(e.target.checked)} /> Smoke run (repetition 0)
+          </label>
+        )}
       </div>
       <div className="filters">
         <div className="seg" role="tablist">
