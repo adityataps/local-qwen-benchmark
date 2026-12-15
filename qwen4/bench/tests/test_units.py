@@ -83,7 +83,8 @@ class UnitsTest(unittest.TestCase):
             self.assertEqual((s["counts"]["measured"], s["counts"]["ok"]), (4, 4))
             self.assertEqual(s["totals"]["completion_tokens"], 12)
             self.assertGreater(s["machine"]["samples"], 0)
-            self.assertIn("server", s["process"])
+            if shutil.which("footprint"):  # process sampling needs macOS's footprint tool
+                self.assertIn("server", s["process"])
             rows = [json.loads(x) for x in (u / "process.jsonl").read_text().splitlines()]
             # The server (fake server + its child, 2 processes) is this process's child but counts only as
             # "server". The client keeps itself and the fake macmon (a shell and its sleep): at most 4, where
@@ -148,6 +149,7 @@ class UnitsTest(unittest.TestCase):
         self.assertTrue((u.dir / "requests.jsonl").exists())
         self.assertEqual(json.loads(u.summary_path.read_text())["counts"]["errors"], {"http": 1})
 
+    @unittest.skipUnless(shutil.which("footprint"), "needs macOS's footprint tool")
     def test_dashboard_process_sampled(self):
         """A live pid in runs/v2/dashboard.pid is sampled as "dashboard"; a dead one is ignored."""
         units._workload = self.batches_workload

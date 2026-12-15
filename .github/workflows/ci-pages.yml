@@ -1,6 +1,6 @@
 # CI for the repository, and the public results page on GitHub Pages.
 #
-#   check   every push and pull request: Ruff (lint and format) and the qwen4 unit tests, on macOS
+#   check   every push and pull request: Ruff (lint and format) and the qwen4 unit tests
 #   build   the results-only dashboard (qwen4/dashboard/web, static mode) plus its data snapshot
 #           (qwen4/dashboard/export.py, from the committed qwen4/results/v2/)
 #   deploy  pushes to main only: publishes the build to https://adityataps.github.io/local-qwen-benchmark/
@@ -24,8 +24,9 @@ concurrency:
 
 jobs:
   check:
-    # macOS: the harness samples processes with macOS tools (footprint), and the tests do too.
-    runs-on: macos-latest
+    # Linux: the tests that sample processes with macOS's footprint tool skip themselves here (they run on
+    # the Mac Studio). A macos-latest job sat 15 minutes without a runner and was cancelled.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
