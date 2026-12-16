@@ -437,15 +437,23 @@ function Results({ summaries }) {
           </h3>
           <p className="muted small legend-note">Color: provider (oMLX, MTPLX, Ollama). Line and marker: speculation (dotted ● off, solid ■ MTP, dashed ▲ DFlash, dash-dot ◆ oMLX 0.8.5). Hollow marker: newer runtime version (oMLX 0.8.6rc2, MTPLX 3.0.1).</p>
           <SeriesChart key={presetKey} xs={xs} series={series} xTitle={axis.title} unit={metric.unit} digits={metric.digits} />
-          <ResultTable pool={pool.filter((s) => preset.has(s.unit.config))} phase={phase} metrics={metrics} />
+          <ResultTable
+            filtered={rowsIn.map((r) => r.s)}
+            every={phasePool.map((r) => r.s)}
+            phase={phase}
+            filterText={filterText}
+            metrics={metrics}
+          />
         </>
       )}
     </section>
   );
 }
 
-function ResultTable({ pool, phase, metrics }) {
-  const ss = pool.filter((s) => s.unit.phase === phase);
+/** Medians per cell and config. It follows the chart's filters and line preset; a checkbox shows every cell. */
+function ResultTable({ filtered, every, phase, filterText, metrics }) {
+  const [all, setAll] = useState(false);
+  const ss = all ? every : filtered;
   const keys = {};
   for (const s of ss) (keys[`${s.unit.cell}\u0000${s.unit.config}`] ||= []).push(s);
   const rows = Object.entries(keys)
@@ -456,7 +464,12 @@ function ResultTable({ pool, phase, metrics }) {
     .sort((a, b) => cellOrder(a.cell, b.cell) || CONFIG_ORDER.indexOf(a.config) - CONFIG_ORDER.indexOf(b.config));
   return (
     <details className="table-wrap">
-      <summary>Table: every {phase} cell</summary>
+      <summary>
+        Table: {all ? `every ${phase} cell` : `${phase} cells, ${filterText}`} ({rows.length} rows)
+      </summary>
+      <label className="small table-all">
+        <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show every {phase} cell, not only the chart's filters
+      </label>
       <table>
         <thead>
           <tr>

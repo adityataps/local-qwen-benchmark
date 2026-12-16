@@ -326,6 +326,10 @@ summary {
   cursor: pointer;
   color: var(--ink-2);
 }
+.table-all {
+  display: block;
+  margin: 8px 0 4px;
+}
 
 /* series chart */
 .chart.series-chart {
